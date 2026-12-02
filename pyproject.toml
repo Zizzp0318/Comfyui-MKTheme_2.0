@@ -1,0 +1,12 @@
+[project]
+name = "comfyui-mktheme-2.0"
+version = "0.1.0"
+description = "MK 主题前端扩展（当前：Run 栏占位按钮）"
+license = "MIT"
+requires-python = ">=3.10"
+# 纯前端插件，没有 Python 依赖
+dependencies = []
+
+[tool.comfy]
+PublisherId = "mknode"
+DisplayName = "Comfyui_MKTheme_2.0"
