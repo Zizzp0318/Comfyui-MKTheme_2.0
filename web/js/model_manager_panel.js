@@ -382,9 +382,9 @@ function injectStyles() {
   min-height: 0; overflow: auto;
   padding: 16px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
   grid-auto-rows: max-content;
-  gap: 14px;
+  gap: 16px;
   align-content: start;
 }
 
@@ -398,12 +398,11 @@ function injectStyles() {
   cursor: pointer;
   text-align: left;
   color: inherit;
-  transition: transform 0.18s var(--ease), border-color 0.18s var(--ease), box-shadow 0.18s var(--ease);
+  transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease);
 }
 .mk-mm-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(122, 162, 255, 0.34);
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.42);
+  border-color: rgba(122, 162, 255, 0.55);
+  box-shadow: 0 0 0 1px rgba(122, 162, 255, 0.35), 0 0 18px rgba(122, 162, 255, 0.18);
 }
 .mk-mm-card.is-active {
   border-color: rgba(122, 162, 255, 0.75);
@@ -412,7 +411,7 @@ function injectStyles() {
 
 .mk-mm-cover {
   position: relative;
-  aspect-ratio: 2 / 3;
+  aspect-ratio: 1 / 1;
   background: #07090b;
   overflow: hidden;
 }
@@ -556,14 +555,11 @@ function injectStyles() {
 
 .mk-mm-dbody { min-height: 0; overflow: auto; padding: 16px 18px 22px; }
 
-/* 详情大图：2:3 画框 + contain，最高 420 免得把正文挤没 */
-/* 详情大图：真正 2:3（高度定、宽度按比例反推、居中），图片 contain 不裁切 */
+/* 详情大图：1:1 满宽，图片 contain 不裁切 */
 .mk-mm-hero {
-  --hero-h: clamp(260px, 42vh, 400px);
   position: relative;
-  width: calc(var(--hero-h) * 2 / 3);
-  max-width: 100%;
-  height: var(--hero-h);
+  width: 100%;
+  aspect-ratio: 1 / 1;
   margin: 0 auto;
   border-radius: 12px;
   border: 1px solid var(--line-2);
@@ -579,9 +575,10 @@ function injectStyles() {
   background: #000;
   display: block;
 }
-/* 没有预览图时不必留 400px 空框 */
+/* 没有预览图时不必留满宽空框 */
 .mk-mm-hero.is-empty {
-  --hero-h: 170px;
+  width: 180px;
+  aspect-ratio: 1 / 1;
   display: grid;
   place-items: center;
   align-content: center;
