@@ -50,7 +50,7 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 
 ```json
 {
-  "url": "https://civitai.com/models/1318945?modelVersionId=3218603",
+  "url": "https://civitai.red/models/1318945?modelVersionId=3218603",
   "name": "One Obsession v24",
   "trigger_words": ["one obsession", "1girl"],
   "base_model": "SDXL 1.0",
@@ -79,7 +79,8 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 - **从 C 站下载**：按文件 SHA256（含 safetensors 的 `sshs_model_hash` 等元数据、旧版 8 位 hash）查 Civitai，
   把网页地址 / 名字 / 触发词写进 `info/<id>.json`，并把版本首图下载到 `previews/`；
   hash 匹配不上时可填 Civitai 模型页 URL 或 ID 手动绑定。
-  C 站接口有镜像回退：`civitai.com` → `civitai.work` → `civitai.top` → `civitai.red`。
+  C 站接口有镜像回退，优先用户主站：`civitai.red` → `civitai.work` → `civitai.top` → `civitai.com`。
+  生成的模型页地址统一是 `https://civitai.red/...`（可在 `model_manager.py` 顶部 `CIVITAI_SITE_URL` 改）。
 
 路由前缀是 `/mk-theme-2/model-manager/*`（旧插件用的是 `/mk-theme/*`），新旧两个插件可共存于同一套 ComfyUI。
 
@@ -165,3 +166,5 @@ Run 栏不是独立窗口，而是 `TopMenuSection.vue` 里的一整块 `floatin
    `.safetensors/.ckpt/.pt/.pth/.bin/.gguf/.onnx/.engine/.sft` 文件（`custom_nodes` 里的文件会被跳过）。
 5. 预览图不显示：直接打开 `preview_url` 看是否 200；缩略图生成失败会自动回退原图，`cache/thumbs` 可以整个删掉重建。
 6. C 站信息下载失败：报错会带上已尝试的镜像与状态码；hash 查不到时填模型页 URL 或 ID 重试。
+7. 信息下载成功但预览图失败（502 / 超时）：C 站图片在 `image.civitai.com`，本机代理若不放行就会失败；
+   网页地址 / 名字 / 触发词仍会正常保存，只是没有首图。

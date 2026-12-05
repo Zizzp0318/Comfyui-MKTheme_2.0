@@ -1049,7 +1049,7 @@ function ensureDrawer() {
         <label class="mk-mm-field">
           <span class="mk-mm-field-label">网页地址</span>
           <div class="mk-mm-field-row">
-            <input class="mk-mm-input" data-field="url" spellcheck="false" placeholder="https://civitai.com/models/…" />
+            <input class="mk-mm-input" data-field="url" spellcheck="false" placeholder="https://civitai.red/models/…" />
             <button class="mk-mm-btn mk-mm-open-url" type="button" title="在浏览器打开">打开</button>
           </div>
         </label>

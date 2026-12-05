@@ -40,16 +40,18 @@ MODEL_EXTENSIONS = {
 
 PREVIEW_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
 INFO_TEXT_LIMIT = 64 * 1024
-CIVITAI_BASE_URL = "https://civitai.com"
+# 用户主站是 civitai.red（civitai.com 分家后基本不用），
+# 所以模型页地址统一生成 .red 的链接，镜像也优先试 .red。
+CIVITAI_SITE_URL = "https://civitai.red"
 CIVITAI_API_MIRRORS = (
-    "https://civitai.com",
+    "https://civitai.red",
     "https://civitai.work",
     "https://civitai.top",
-    "https://civitai.red",
+    "https://civitai.com",
 )
 CIVITAI_HEADERS = {
     "User-Agent": "Mozilla/5.0 (iPad; CPU OS 12_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
-    "Referer": "https://civitai.com/",
+    "Referer": f"{CIVITAI_SITE_URL}/",
 }
 CIVITAI_TIMEOUT_SECONDS = 60
 CIVITAI_IMAGE_LIMIT = 32 * 1024 * 1024
@@ -360,6 +362,26 @@ def _stored_info(model_id):
     return _safe_realpath(candidate) if os.path.isfile(candidate) else None
 
 
+def _canonical_civitai_url(url):
+    """任何 civitai 域的模型页地址都归一成用户主站（.red），并保留 modelVersionId。"""
+    if not isinstance(url, str):
+        return ""
+    url = url.strip()
+    if not url:
+        return ""
+
+    match = _CIVITAI_URL_RE.search(url)
+    if not match:
+        return url
+
+    model_id, query = match.group(1), match.group(2) or ""
+    version = re.search(r"modelVersionId=(\d+)", query)
+    canonical = f"{CIVITAI_SITE_URL}/models/{model_id}"
+    if version:
+        canonical += f"?modelVersionId={version.group(1)}"
+    return canonical
+
+
 def _normalize_meta(raw):
     """把结构化信息收敛成固定字段，缺的补空值。"""
     raw = raw if isinstance(raw, dict) else {}
@@ -370,9 +392,8 @@ def _normalize_meta(raw):
         words = []
     words = [str(item).strip() for item in words if str(item).strip()]
 
-    url = raw.get("url") if isinstance(raw.get("url"), str) else ""
     return {
-        "url": url.strip(),
+        "url": _canonical_civitai_url(raw.get("url")),
         "name": str(raw.get("name") or "").strip(),
         "trigger_words": words,
         "base_model": str(raw.get("base_model") or "").strip(),
@@ -402,11 +423,10 @@ def _parse_legacy_info_text(text):
     if match:
         model_id, query = match.group(1), match.group(2) or ""
         version = re.search(r"modelVersionId=(\d+)", query)
-        meta["url"] = f"{CIVITAI_BASE_URL}/models/{model_id}"
+        meta["url"] = f"{CIVITAI_SITE_URL}/models/{model_id}"
         if version:
             meta["url"] += f"?modelVersionId={version.group(1)}"
 
-    site = ""
     legacy_ids = {"model": "", "version": ""}
     for line in text.splitlines():
         if ":" not in line:
@@ -414,9 +434,7 @@ def _parse_legacy_info_text(text):
         key, value = line.split(":", 1)
         key = key.strip()
         value = value.strip()
-        if key in ("站点", "site"):
-            site = value
-        elif key in ("模型名称", "model"):
+        if key in ("模型名称", "model"):
             meta["name"] = value
         elif key in ("触发词", "trigger words", "trainedWords"):
             meta["trigger_words"] = [item.strip() for item in value.split(",") if item.strip()]
@@ -425,8 +443,9 @@ def _parse_legacy_info_text(text):
         elif key in ("版本ID", "version id"):
             legacy_ids["version"] = value
 
+    # 老文件里可能写着 civitai.com / civitai.top，统一归到用户主站
     if not meta["url"] and legacy_ids["model"]:
-        meta["url"] = f"{site or CIVITAI_BASE_URL}/models/{legacy_ids['model']}"
+        meta["url"] = f"{CIVITAI_SITE_URL}/models/{legacy_ids['model']}"
         if legacy_ids["version"]:
             meta["url"] += f"?modelVersionId={legacy_ids['version']}"
 
@@ -874,7 +893,7 @@ def _civitai_meta(model_path, sha256, payload, image):
     model_id = payload.get("modelId") or model.get("id")
     version_id = payload.get("id")
 
-    url = f"{CIVITAI_BASE_URL}/models/{model_id}" if model_id else ""
+    url = f"{CIVITAI_SITE_URL}/models/{model_id}" if model_id else ""
     if url and version_id:
         url += f"?modelVersionId={version_id}"
 
@@ -987,6 +1006,15 @@ async def _fetch_civitai_version_by_input(session, value):
     return version_info
 
 
+def _referer_for(url):
+    """图片 CDN（image.civitai.red 之类）按域名反推站点 Referer，避免防盗链 403。"""
+    host = urlparse(url).netloc.lower()
+    parts = host.split(".")
+    if len(parts) >= 3 and parts[0] in ("image", "images", "img", "cdn", "static"):
+        return f"https://{'.'.join(parts[1:])}/"
+    return f"{CIVITAI_SITE_URL}/"
+
+
 async def _download_civitai_image(session, image, model_path, model_id):
     if not image or not image.get("url"):
         return None
@@ -999,7 +1027,7 @@ async def _download_civitai_image(session, image, model_path, model_id):
     last_error = ""
     for image_url in dict.fromkeys(urls):
         try:
-            async with session.get(image_url) as response:
+            async with session.get(image_url, headers={"Referer": _referer_for(image_url)}) as response:
                 if response.status >= 400:
                     last_error = f"HTTP {response.status}"
                     continue
