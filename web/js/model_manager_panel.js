@@ -579,7 +579,9 @@ function injectStyles() {
   background: #000;
   display: block;
 }
+/* 没有预览图时不必留 400px 空框 */
 .mk-mm-hero.is-empty {
+  --hero-h: 170px;
   display: grid;
   place-items: center;
   align-content: center;
