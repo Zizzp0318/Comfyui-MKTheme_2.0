@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import re
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -304,6 +305,123 @@ def _find_model_info(model_path):
     return None
 
 
+# ── 插件自有数据目录 ──────────────────────────────────────────────────────
+# 预览图和 C 站信息不再写到模型旁边，而是集中放在：
+#   <ComfyUI>/user/default/MKTheme_2.0/
+#       previews/<model_id>.<ext>
+#       info/<model_id>.txt
+#       cache/thumbs/<hash>.jpg
+# 这样升级/重装插件、甚至移动模型目录都不会把数据冲掉。
+DATA_DIR_NAME = "MKTheme_2.0"
+
+
+def _data_root():
+    try:
+        user_dir = folder_paths.get_user_directory()
+    except Exception:
+        user_dir = os.path.join(getattr(folder_paths, "base_path", ""), "user")
+    return os.path.abspath(os.path.join(user_dir, "default", DATA_DIR_NAME))
+
+
+def _data_dir(*parts):
+    path = os.path.join(_data_root(), *parts)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _data_file(*parts):
+    path = os.path.join(_data_root(), *parts)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    return path
+
+
+def _model_id(model_path):
+    return hashlib.sha256(_safe_realpath(model_path).encode("utf-8")).hexdigest()[:16]
+
+
+def _stored_preview(model_id):
+    folder = os.path.join(_data_root(), "previews")
+    for ext in PREVIEW_EXTENSIONS:
+        candidate = os.path.join(folder, f"{model_id}{ext}")
+        if os.path.isfile(candidate):
+            return _safe_realpath(candidate)
+    return None
+
+
+def _stored_info(model_id):
+    candidate = os.path.join(_data_root(), "info", f"{model_id}.txt")
+    return _safe_realpath(candidate) if os.path.isfile(candidate) else None
+
+
+def _allowed_read_roots():
+    """读文件（预览图 / 信息文本）允许的根目录：模型目录 + 插件数据目录。"""
+    return [*_model_roots(), _data_root()]
+
+
+def _write_text_atomic(path, text):
+    temp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(temp, "w", encoding="utf-8") as file:
+            file.write(text)
+        os.replace(temp, path)
+    except Exception:
+        try:
+            if os.path.exists(temp):
+                os.remove(temp)
+        finally:
+            raise
+
+
+def _remove_stored_previews(model_id, keep=None):
+    folder = os.path.join(_data_root(), "previews")
+    for ext in PREVIEW_EXTENSIONS:
+        candidate = os.path.join(folder, f"{model_id}{ext}")
+        if keep and os.path.abspath(candidate) == os.path.abspath(keep):
+            continue
+        try:
+            if os.path.isfile(candidate):
+                os.remove(candidate)
+        except OSError:
+            continue
+
+
+def _ensure_thumb(path, width):
+    """按宽度生成缩略图缓存；Pillow 不可用或处理失败时返回 None（回退原图）。"""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+
+    key = hashlib.sha256(
+        f"{_safe_realpath(path)}\0{stat.st_mtime_ns}\0{width}".encode("utf-8")
+    ).hexdigest()[:24]
+    target = os.path.join(_data_dir("cache", "thumbs"), f"{key}.jpg")
+    if os.path.isfile(target):
+        return target
+
+    try:
+        from PIL import Image
+    except Exception:
+        return None
+
+    temp = f"{target}.{os.getpid()}.tmp.jpg"
+    try:
+        with Image.open(path) as image:
+            image = image.convert("RGB")
+            resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
+            image.thumbnail((width, width * 4), resample)
+            image.save(temp, "JPEG", quality=82, optimize=True)
+        os.replace(temp, target)
+        return target
+    except Exception:
+        try:
+            if os.path.exists(temp):
+                os.remove(temp)
+        except OSError:
+            pass
+        return None
+
+
 def _iter_model_files(model_type):
     try:
         roots = folder_paths.get_folder_paths(model_type)
@@ -361,9 +479,10 @@ def _iter_library_model_files():
 
 def _model_info(model_type, root, path):
     stat = os.stat(path)
-    preview = _find_preview(path)
-    info_text = _find_model_info(path)
-    model_id = hashlib.sha256(f"{model_type}\0{path}".encode("utf-8")).hexdigest()[:16]
+    model_id = _model_id(path)
+    # 插件数据目录优先，其次回退到模型旁边的旧同名文件（兼容老数据）
+    preview = _stored_preview(model_id) or _find_preview(path)
+    info_text = _stored_info(model_id) or _find_model_info(path)
     relative_path = _relative_path(path, root)
     root_name, directory = _actual_directory_info(model_type, root, path)
 
@@ -380,6 +499,8 @@ def _model_info(model_type, root, path):
         "category": _model_category(model_type, root, path),
         "size": stat.st_size,
         "modified": int(stat.st_mtime),
+        "has_preview": bool(preview),
+        "has_info": bool(info_text),
         "preview_url": f"/mk-theme-2/model-manager/preview/{_preview_token(preview)}" if preview else None,
         "info_url": f"/mk-theme-2/model-manager/info/{_preview_token(info_text)}" if info_text else None,
         "save_info_url": f"/mk-theme-2/model-manager/save-info/{_preview_token(path)}",
@@ -403,7 +524,12 @@ def _list_models():
 
 async def _models_route(_request):
     models = await asyncio.to_thread(_list_models)
-    return web.json_response({"models": models})
+    return web.json_response({
+        "models": models,
+        "total": len(models),
+        "data_dir": _data_root(),
+        "scanned_at": int(time.time()),
+    })
 
 
 async def _preview_route(request):
@@ -411,9 +537,15 @@ async def _preview_route(request):
     if Path(path).suffix.lower() not in PREVIEW_EXTENSIONS:
         raise web.HTTPNotFound()
 
-    roots = _model_roots()
-    if not os.path.isfile(path) or not _is_inside(path, roots):
+    if not os.path.isfile(path) or not _is_inside(path, _allowed_read_roots()):
         raise web.HTTPNotFound()
+
+    width_raw = request.query.get("w", "")
+    if width_raw.isdigit():
+        width = max(64, min(2048, int(width_raw)))
+        thumb = await asyncio.to_thread(_ensure_thumb, path, width)
+        if thumb:
+            return web.FileResponse(thumb)
 
     return web.FileResponse(path)
 
@@ -437,8 +569,7 @@ async def _info_route(request):
     if Path(path).suffix.lower() != ".txt":
         raise web.HTTPNotFound()
 
-    roots = _model_roots()
-    if not os.path.isfile(path) or not _is_inside(path, roots):
+    if not os.path.isfile(path) or not _is_inside(path, _allowed_read_roots()):
         raise web.HTTPNotFound()
 
     text, truncated = _read_info_text(path)
@@ -467,14 +598,14 @@ async def _save_info_route(request):
     if not isinstance(text, str):
         raise web.HTTPBadRequest(text="保存信息失败：text 必须是字符串")
 
-    info_path = f"{os.path.splitext(model_path)[0]}.txt"
-    with open(info_path, "w", encoding="utf-8") as file:
-        file.write(text)
+    model_id = _model_id(model_path)
+    info_path = _data_file("info", f"{model_id}.txt")
+    _write_text_atomic(info_path, text)
 
     return web.json_response({
         "text": text,
         "info_url": f"/mk-theme-2/model-manager/info/{_preview_token(info_path)}",
-        "saved_info": os.path.basename(info_path),
+        "saved_info": f"info/{model_id}.txt",
     })
 
 
@@ -509,10 +640,11 @@ async def _upload_preview_route(request):
     if field is None or field.name != "image":
         raise web.HTTPBadRequest(text="上传图片失败：缺少 image 字段")
 
+    model_id = _model_id(model_path)
     filename = field.filename or ""
     fallback_ext = Path(filename).suffix.lower()
     ext = _content_type_extension(field.headers.get("Content-Type"), fallback_ext)
-    target = f"{os.path.splitext(model_path)[0]}{ext}"
+    target = _data_file("previews", f"{model_id}{ext}")
     temp_target = f"{target}.tmp"
     uploaded = 0
 
@@ -527,8 +659,9 @@ async def _upload_preview_route(request):
                     raise web.HTTPBadRequest(text="上传图片失败：图片过大")
                 file.write(chunk)
 
-        _remove_existing_previews(model_path)
+        # 先落盘再清旧图，避免中途失败把已有预览弄丢
         os.replace(temp_target, target)
+        _remove_stored_previews(model_id, keep=target)
     except Exception:
         try:
             if os.path.exists(temp_target):
@@ -539,7 +672,7 @@ async def _upload_preview_route(request):
     preview_path = _safe_realpath(target)
     return web.json_response({
         "preview_url": f"/mk-theme-2/model-manager/preview/{_preview_token(preview_path)}",
-        "saved_image": os.path.basename(preview_path),
+        "saved_image": f"previews/{os.path.basename(preview_path)}",
     })
 
 
@@ -764,7 +897,7 @@ async def _fetch_civitai_version_by_input(session, value):
     return version_info
 
 
-async def _download_civitai_image(session, image, model_path):
+async def _download_civitai_image(session, image, model_path, model_id):
     if not image or not image.get("url"):
         return None
 
@@ -782,7 +915,7 @@ async def _download_civitai_image(session, image, model_path):
                     continue
 
                 ext = _image_extension(image_url, response.headers.get("Content-Type"))
-                target = f"{os.path.splitext(model_path)[0]}{ext}"
+                target = _data_file("previews", f"{model_id}{ext}")
                 temp_target = f"{target}.tmp"
                 downloaded = 0
 
@@ -795,6 +928,7 @@ async def _download_civitai_image(session, image, model_path):
                             file.write(chunk)
 
                     os.replace(temp_target, target)
+                    _remove_stored_previews(model_id, keep=target)
                 except Exception:
                     try:
                         if os.path.exists(temp_target):
@@ -825,6 +959,7 @@ async def _civitai_route(request):
             body = {}
 
         civitai_input = str(body.get("model_url_or_id") or "").strip()
+        model_id = _model_id(model_path)
         sha256 = ""
         timeout = ClientTimeout(total=CIVITAI_TIMEOUT_SECONDS, connect=12, sock_connect=12, sock_read=30)
         async with ClientSession(timeout=timeout, headers=CIVITAI_HEADERS, trust_env=True) as session:
@@ -837,16 +972,15 @@ async def _civitai_route(request):
             image = _first_civitai_image(payload)
             image_error = ""
             try:
-                image_path = await _download_civitai_image(session, image, model_path)
+                image_path = await _download_civitai_image(session, image, model_path, model_id)
             except web.HTTPException as error:
                 image_path = None
                 image_error = getattr(error, "text", str(error))
                 print(f"[Comfyui-MKTheme_2.0] Civitai image download failed for {os.path.basename(model_path)}: {image_error}")
 
         info_text = _format_civitai_info(model_path, sha256, payload, image)
-        info_path = f"{os.path.splitext(model_path)[0]}.txt"
-        with open(info_path, "w", encoding="utf-8") as file:
-            file.write(info_text)
+        info_path = _data_file("info", f"{model_id}.txt")
+        _write_text_atomic(info_path, info_text)
     except web.HTTPException as error:
         print(f"[Comfyui-MKTheme_2.0] Civitai download failed for {os.path.basename(model_path)}: {getattr(error, 'text', error)}")
         raise
@@ -858,8 +992,8 @@ async def _civitai_route(request):
         "text": info_text,
         "info_url": f"/mk-theme-2/model-manager/info/{_preview_token(info_path)}",
         "preview_url": f"/mk-theme-2/model-manager/preview/{_preview_token(image_path)}" if image_path else None,
-        "saved_image": os.path.basename(image_path) if image_path else "",
-        "saved_info": os.path.basename(info_path),
+        "saved_image": f"previews/{os.path.basename(image_path)}" if image_path else "",
+        "saved_info": f"info/{os.path.basename(info_path)}",
         "image_error": image_error,
     })
 
