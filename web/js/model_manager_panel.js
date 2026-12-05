@@ -615,7 +615,9 @@ function injectStyles() {
   align-content: start;
 }
 .mk-mm-hero {
-  aspect-ratio: 4 / 3;
+  position: relative;
+  width: 100%;
+  height: 236px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   background: linear-gradient(
@@ -626,12 +628,10 @@ function injectStyles() {
   display: grid;
   place-items: center;
   overflow: hidden;
-  cursor: zoom-in;
-}
-.mk-mm-hero.is-empty {
-  cursor: default;
 }
 .mk-mm-hero img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -639,6 +639,41 @@ function injectStyles() {
 }
 .mk-mm-hero .mk-mm-letter {
   font-size: 30px;
+}
+.mk-mm-hero-replace {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  height: 24px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.56);
+  color: #f2f2f2;
+  font: 600 11px/1 system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  overflow: hidden;
+  opacity: 0.82;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+.mk-mm-hero-replace:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.72);
+}
+.mk-mm-hero-replace.is-disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.mk-mm-hero-replace .mk-mm-file {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
 }
 .mk-mm-kv {
   display: grid;
@@ -671,18 +706,74 @@ function injectStyles() {
 }
 .mk-mm-field-row {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
 }
-.mk-mm-field-row .mk-mm-input {
+.mk-mm-field-view {
   flex: 1 1 auto;
   min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
+.mk-mm-field-view[hidden] {
+  display: none;
+}
+.mk-mm-field-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 3px 0;
+  border-bottom: 1px dashed transparent;
+  color: #d6d9de;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.mk-mm-field-value:hover {
+  border-bottom-color: rgba(255, 255, 255, 0.18);
+}
+.mk-mm-field-value.is-empty {
+  color: var(--descrip-text, #8a8f98);
+}
+.mk-mm-field-editor {
+  width: 100%;
+  height: 26px;
+}
+.mk-mm-field-editor[hidden] {
+  display: none;
+}
+.mk-mm-copy,
 .mk-mm-open-url {
   flex: none;
-  height: 28px;
-  padding: 0 10px;
-  font-size: 11px;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--descrip-text, #8a8f98);
+  cursor: pointer;
+  padding: 0;
+}
+.mk-mm-copy:hover,
+.mk-mm-open-url:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--fg-color, #e6e6e6);
+}
+.mk-mm-copy.is-copied {
+  color: #8fd14f;
+  border-color: rgba(143, 209, 79, 0.5);
+}
+.mk-mm-copy svg,
+.mk-mm-open-url svg {
+  width: 13px;
+  height: 13px;
+  display: block;
 }
 .mk-mm-info-note {
   color: var(--descrip-text, #8a8f98);
@@ -694,16 +785,7 @@ function injectStyles() {
 }
 .mk-mm-drawer-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 6px;
-}
-.mk-mm-drawer-actions .mk-mm-input,
-.mk-mm-drawer-actions .mk-mm-civitai {
-  grid-column: 1 / -1;
-}
-.mk-mm-upload {
-  position: relative;
-  overflow: hidden;
 }
 .mk-mm-file {
   position: absolute;
@@ -1038,7 +1120,13 @@ function ensureDrawer() {
       <button class="mk-mm-icon-btn mk-mm-drawer-close" type="button" title="关闭详情">✕</button>
     </header>
     <div class="mk-mm-drawer-body">
-      <div class="mk-mm-hero"></div>
+      <div class="mk-mm-hero">
+        <label class="mk-mm-hero-replace" title="替换预览图">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="9.5" r="1.6"/><path d="M4.5 17l4.8-5 3.4 3.6 3-3.4L19.5 17"/></svg>
+          <span>替换图片</span>
+          <input class="mk-mm-file" type="file" accept="image/png,image/jpeg,image/webp" />
+        </label>
+      </div>
       <dl class="mk-mm-kv">
         <dt>路径</dt><dd data-kv="path"></dd>
         <dt>大小</dt><dd data-kv="size"></dd>
@@ -1046,29 +1134,42 @@ function ensureDrawer() {
         <dt>修改</dt><dd data-kv="time"></dd>
       </dl>
       <div class="mk-mm-fields">
-        <label class="mk-mm-field">
+        <div class="mk-mm-field">
           <span class="mk-mm-field-label">网页地址</span>
-          <div class="mk-mm-field-row">
-            <input class="mk-mm-input" data-field="url" spellcheck="false" placeholder="https://civitai.red/models/…" />
-            <button class="mk-mm-btn mk-mm-open-url" type="button" title="在浏览器打开">打开</button>
+          <div class="mk-mm-field-view">
+            <span class="mk-mm-field-value" data-field="url"></span>
+            <button class="mk-mm-copy" type="button" data-copy="url" title="复制地址">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+            </button>
+            <button class="mk-mm-open-url" type="button" title="在浏览器打开">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M10 14 20 4"/><path d="M20 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4"/></svg>
+            </button>
           </div>
-        </label>
-        <label class="mk-mm-field">
+          <input class="mk-mm-input mk-mm-field-editor" data-editor="url" hidden />
+        </div>
+        <div class="mk-mm-field">
           <span class="mk-mm-field-label">名称</span>
-          <input class="mk-mm-input" data-field="name" spellcheck="false" placeholder="模型 / LoRA 名称" />
-        </label>
-        <label class="mk-mm-field">
+          <div class="mk-mm-field-view">
+            <span class="mk-mm-field-value" data-field="name"></span>
+            <button class="mk-mm-copy" type="button" data-copy="name" title="复制名称">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+            </button>
+          </div>
+          <input class="mk-mm-input mk-mm-field-editor" data-editor="name" hidden />
+        </div>
+        <div class="mk-mm-field">
           <span class="mk-mm-field-label">触发词</span>
-          <input class="mk-mm-input" data-field="trigger_words" spellcheck="false" placeholder="多个触发词用逗号分隔" />
-        </label>
+          <div class="mk-mm-field-view">
+            <span class="mk-mm-field-value" data-field="trigger_words"></span>
+            <button class="mk-mm-copy" type="button" data-copy="trigger_words" title="复制触发词">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+            </button>
+          </div>
+          <input class="mk-mm-input mk-mm-field-editor" data-editor="trigger_words" hidden />
+        </div>
         <div class="mk-mm-info-note"></div>
       </div>
       <div class="mk-mm-drawer-actions">
-        <label class="mk-mm-btn mk-mm-upload">
-          <span>替换预览图</span>
-          <input class="mk-mm-file" type="file" accept="image/png,image/jpeg,image/webp" />
-        </label>
-        <button class="mk-mm-btn mk-mm-save" type="button">保存信息</button>
         <input class="mk-mm-input mk-mm-civitai-input" type="text" spellcheck="false" placeholder="Civitai URL / ID（可选，hash 查不到时填）" />
         <button class="mk-mm-btn is-primary mk-mm-civitai" type="button">从 C 站下载信息</button>
       </div>
@@ -1081,7 +1182,6 @@ function ensureDrawer() {
   (state.panel.querySelector(".mk-mm-body") || state.panel).append(drawer);
   state.drawer = drawer;
 
-  drawer.querySelector(".mk-mm-save").addEventListener("click", () => saveInfo());
   drawer.querySelector(".mk-mm-civitai").addEventListener("click", () => downloadCivitai());
   drawer.querySelector(".mk-mm-file").addEventListener("change", (event) => {
     const file = event.target.files?.[0];
@@ -1090,11 +1190,40 @@ function ensureDrawer() {
   });
 
   drawer.querySelector(".mk-mm-open-url").addEventListener("click", () => {
-    const value = drawer.querySelector('[data-field="url"]').value.trim();
+    const value = metaValue("url");
     if (!value) return;
     const url = /^https?:\/\//i.test(value) ? value : `https://${value}`;
     window.open(url, "_blank", "noopener");
   });
+
+  for (const button of drawer.querySelectorAll(".mk-mm-copy")) {
+    button.addEventListener("click", () => copyField(button.dataset.copy, button));
+  }
+
+  // 字段平时是只读文本，双击才变输入框：回车 / 失焦保存，Esc 取消
+  for (const field of drawer.querySelectorAll(".mk-mm-field")) {
+    const view = field.querySelector(".mk-mm-field-view");
+    const editor = field.querySelector(".mk-mm-field-editor");
+    const key = editor.dataset.editor;
+
+    view.addEventListener("dblclick", (event) => {
+      if (event.target.closest("button")) return; // 别把复制/打开按钮的连击也算进来
+      event.preventDefault();
+      beginEdit(key);
+    });
+    editor.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cancelEdit(key);
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        commitField(key, editor.value);
+      }
+    });
+    editor.addEventListener("blur", () => {
+      if (!editor.hidden) commitField(key, editor.value);
+    });
+  }
 
   return drawer;
 }
@@ -1121,42 +1250,176 @@ function renderDrawerStatus() {
   statusEl.classList.toggle("is-error", !!busy?.error);
 
   for (const selector of [
-    ".mk-mm-save",
     ".mk-mm-civitai",
-    ".mk-mm-upload",
     ".mk-mm-civitai-input",
+    ".mk-mm-hero-replace",
     ".mk-mm-open-url",
-    '.mk-mm-fields [data-field="url"]',
-    '.mk-mm-fields [data-field="name"]',
-    '.mk-mm-fields [data-field="trigger_words"]',
+    ".mk-mm-field-editor",
+    ".mk-mm-copy",
   ]) {
-    const node = state.drawer.querySelector(selector);
-    if (node) node.toggleAttribute("disabled", !!busy);
+    for (const node of state.drawer.querySelectorAll(selector)) {
+      node.toggleAttribute("disabled", !!busy);
+    }
   }
-  state.drawer.querySelector(".mk-mm-upload")?.classList.toggle("is-disabled", !!busy);
+  const fileInput = state.drawer.querySelector(".mk-mm-file");
+  if (fileInput) fileInput.disabled = !!busy;
+  state.drawer.querySelector(".mk-mm-hero-replace")?.classList.toggle("is-disabled", !!busy);
+}
+
+function setFieldValue(key, text) {
+  const node = state.drawer?.querySelector(`[data-field="${key}"]`);
+  if (!node) return;
+  node.textContent = text || "未填写";
+  node.classList.toggle("is-empty", !text);
 }
 
 function fillInfoFields(data) {
-  if (!state.drawer) return;
-  const url = state.drawer.querySelector('[data-field="url"]');
-  const name = state.drawer.querySelector('[data-field="name"]');
-  const words = state.drawer.querySelector('[data-field="trigger_words"]');
-  if (url) url.value = data?.url || "";
-  if (name) name.value = data?.name || "";
-  if (words) words.value = (data?.trigger_words || []).join(", ");
+  setFieldValue("url", data?.url || "");
+  setFieldValue("name", data?.name || "");
+  setFieldValue("trigger_words", (data?.trigger_words || []).join(", "));
+
+  for (const editor of state.drawer?.querySelectorAll(".mk-mm-field-editor") || []) {
+    if (editor.hidden) continue;
+    editor.hidden = true;
+    const view = editor.closest(".mk-mm-field")?.querySelector(".mk-mm-field-view");
+    if (view) view.hidden = false;
+  }
 }
 
-function readInfoFields() {
-  const drawer = state.drawer;
-  const words = drawer.querySelector('[data-field="trigger_words"]').value || "";
-  return {
-    url: drawer.querySelector('[data-field="url"]').value.trim(),
-    name: drawer.querySelector('[data-field="name"]').value.trim(),
-    trigger_words: words
+function currentMeta() {
+  const model = currentModel();
+  const cached = model ? state.infoCache.get(model.id) : null;
+  return cached?.data || { url: "", name: "", trigger_words: [] };
+}
+
+function metaValue(key) {
+  const meta = currentMeta();
+  if (key === "trigger_words") return (meta.trigger_words || []).join(", ");
+  return meta[key] || "";
+}
+
+function fieldParts(key) {
+  const editor = state.drawer?.querySelector(`[data-editor="${key}"]`);
+  if (!editor) return null;
+  const field = editor.closest(".mk-mm-field");
+  return { editor, view: field?.querySelector(".mk-mm-field-view") };
+}
+
+function beginEdit(key) {
+  const model = currentModel();
+  if (model && state.busy.get(model.id)) return;
+  const parts = fieldParts(key);
+  if (!parts) return;
+
+  parts.editor.value = metaValue(key);
+  parts.editor.hidden = false;
+  if (parts.view) parts.view.hidden = true;
+  parts.editor.focus();
+  parts.editor.select();
+}
+
+function cancelEdit(key) {
+  const parts = fieldParts(key);
+  if (!parts) return;
+  parts.editor.hidden = true;
+  if (parts.view) parts.view.hidden = false;
+}
+
+async function commitField(key, raw) {
+  const model = currentModel();
+  const parts = fieldParts(key);
+  if (!model || !parts) return;
+
+  const value = (raw || "").trim();
+  const previous = metaValue(key);
+  parts.editor.hidden = true;
+  if (parts.view) parts.view.hidden = false;
+  if (value === previous) return;
+
+  if (key === "trigger_words") {
+    const words = value
       .split(/[,，\n]/)
       .map((word) => word.trim())
-      .filter(Boolean),
+      .filter(Boolean);
+    setFieldValue(key, words.join(", "));
+    await persistMeta({ trigger_words: words });
+  } else {
+    setFieldValue(key, value);
+    await persistMeta({ [key]: value });
+  }
+}
+
+async function persistMeta(patch) {
+  const model = currentModel();
+  if (!model) return;
+
+  const base = currentMeta();
+  const data = {
+    url: base.url || "",
+    name: base.name || "",
+    trigger_words: base.trigger_words || [],
+    ...patch,
   };
+
+  setDrawerBusy("save", "正在保存…");
+  try {
+    const response = await api.fetchApi(model.save_info_url, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ data }),
+    });
+    const payload = await readPayload(response);
+    if (!response.ok) throw new Error(payload.message || `HTTP ${response.status}`);
+
+    const saved = payload.data || data;
+    state.infoCache.set(model.id, { loading: false, kind: payload.kind || "json", data: saved, error: false });
+    model.has_info = true;
+    if (payload.info_url) model.info_url = payload.info_url;
+    fillInfoFields(saved);
+    refreshBadge(model);
+
+    const note = state.drawer.querySelector(".mk-mm-info-note");
+    if (note) note.textContent = "";
+    setDrawerBusy("save", "已保存");
+    setTimeout(() => setDrawerBusy(null), 1500);
+  } catch (error) {
+    fillInfoFields(currentMeta()); // 回滚显示
+    setDrawerBusy("save", `保存失败：${error.message}`);
+    const entry = state.busy.get(model.id);
+    if (entry) entry.error = true;
+    renderDrawerStatus();
+  }
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+    document.body.append(area);
+    area.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    area.remove();
+    return ok;
+  }
+}
+
+async function copyField(key, button) {
+  const text = metaValue(key);
+  if (!text) return;
+  const ok = await copyText(text);
+  if (!ok) return;
+  button.classList.add("is-copied");
+  setTimeout(() => button.classList.remove("is-copied"), 900);
 }
 
 function describeInfoSource(model, cached) {
@@ -1196,20 +1459,19 @@ function openDrawer(model) {
 function renderHero(model, stamp = 0) {
   const hero = state.drawer?.querySelector(".mk-mm-hero");
   if (!hero) return;
-  hero.replaceChildren();
+  // 只换图，保留右上角的「替换图片」按钮
+  hero.querySelector("img")?.remove();
+  hero.querySelector(".mk-mm-letter")?.remove();
   hero.classList.toggle("is-empty", !model.has_preview);
 
   if (model.has_preview) {
     const image = document.createElement("img");
     image.src = fullUrl(model, stamp);
     image.alt = model.name;
-    hero.append(image);
-    hero.onclick = () => window.open(fullUrl(model, stamp), "_blank");
-    hero.title = "点击在新标签页看原图";
+    hero.prepend(image);
   } else {
     hero.style.setProperty("--mk-mm-h", String(hashHue(model.id)));
-    hero.append(el("span", "mk-mm-letter", (model.name[0] || "?").toUpperCase()));
-    hero.onclick = null;
+    hero.prepend(el("span", "mk-mm-letter", (model.name[0] || "?").toUpperCase()));
   }
 }
 
@@ -1225,7 +1487,10 @@ function closeDrawer() {
 
 async function loadInfo(model) {
   if (!model.info_url) return;
-  state.infoCache.set(model.id, { loading: true, kind: null, data: null });
+  const existing = state.infoCache.get(model.id);
+  // 用户正在编辑某个字段时不去覆盖
+  const editing = !!state.drawer?.querySelector(".mk-mm-field-editor:not([hidden])");
+  state.infoCache.set(model.id, { loading: true, kind: existing?.kind, data: existing?.data || null });
 
   try {
     const response = await api.fetchApi(model.info_url, { cache: "no-store" });
@@ -1239,56 +1504,14 @@ async function loadInfo(model) {
     };
     state.infoCache.set(model.id, entry);
 
-    if (state.activeId === model.id) {
-      const urlField = state.drawer.querySelector('[data-field="url"]');
-      const nameField = state.drawer.querySelector('[data-field="name"]');
-      // 用户已经动过表单就不覆盖
-      if (!urlField?.value && !nameField?.value) {
-        fillInfoFields(entry.data);
-        const note = state.drawer.querySelector(".mk-mm-info-note");
-        if (note) note.textContent = describeInfoSource(model, entry);
-      }
+    if (state.activeId === model.id && !editing) {
+      fillInfoFields(entry.data);
+      const note = state.drawer.querySelector(".mk-mm-info-note");
+      if (note) note.textContent = describeInfoSource(model, entry);
     }
   } catch (error) {
     state.infoCache.set(model.id, { loading: false, kind: null, data: null, error: true });
     console.error("[MKTheme] 读取模型信息失败", error);
-  }
-}
-
-async function saveInfo() {
-  const model = currentModel();
-  if (!model || state.busy.get(model.id)) return;
-
-  const data = readInfoFields();
-  setDrawerBusy("save", "正在保存信息…");
-
-  try {
-    const response = await api.fetchApi(model.save_info_url, {
-      method: "POST",
-      cache: "no-store",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ data }),
-    });
-    const payload = await readPayload(response);
-    if (!response.ok) throw new Error(payload.message || `HTTP ${response.status}`);
-
-    model.has_info = true;
-    if (payload.info_url) model.info_url = payload.info_url;
-    state.infoCache.set(model.id, {
-      loading: false,
-      kind: payload.kind || "json",
-      data: payload.data || data,
-      error: false,
-    });
-    const note = state.drawer.querySelector(".mk-mm-info-note");
-    if (note) note.textContent = "";
-    setDrawerBusy("save", `已保存：${payload.saved_info || "info/*.json"}`);
-    refreshBadge(model);
-    setTimeout(() => setDrawerBusy(null), 2200);
-  } catch (error) {
-    setDrawerBusy("save", `保存失败：${error.message}`);
-    state.busy.get(model.id).error = true;
-    renderDrawerStatus();
   }
 }
 
