@@ -441,7 +441,8 @@ def _normalize_meta(raw):
     raw = raw if isinstance(raw, dict) else {}
     words = raw.get("trigger_words")
     if isinstance(words, str):
-        words = [item.strip() for item in words.split(",")]
+        # 触发词常常是带逗号的整句，只按换行拆，别再按逗号切碎
+        words = [item.strip() for item in words.splitlines()]
     if not isinstance(words, list):
         words = []
     words = [str(item).strip() for item in words if str(item).strip()]

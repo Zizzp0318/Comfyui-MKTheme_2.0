@@ -710,6 +710,31 @@ function injectStyles() {
 }
 
 .mk-mm-chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 26px; cursor: text; }
+.mk-mm-wedit { display: grid; gap: 6px; width: 100%; }
+.mk-mm-wedit-list { display: grid; gap: 6px; }
+.mk-mm-wrow { display: flex; align-items: flex-start; gap: 6px; }
+.mk-mm-winput {
+  flex: 1; min-width: 0;
+  min-height: 30px;
+  padding: 6px 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font: 12px/1.55 inherit;
+  resize: none;
+  overflow: auto;
+  outline: none;
+  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+.mk-mm-winput:focus {
+  border-color: rgba(122, 162, 255, 0.55);
+  box-shadow: 0 0 0 3px rgba(122, 162, 255, 0.1);
+}
+.mk-mm-wdel { width: 26px; height: 30px; opacity: 0.55; }
+.mk-mm-wdel:hover { opacity: 1; color: #ff9c9c; background: rgba(255, 106, 106, 0.12); }
+.mk-mm-wfoot { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.mk-mm-wfoot > .mk-mm-linkbtn:first-child { margin-right: auto; }
 .mk-mm-tag {
   padding: 4px 8px;
   border: 1px solid var(--line-2);
@@ -1362,17 +1387,17 @@ async function commitField(key, raw) {
 
 function bindChipsEditing(box) {
   if (!box) return null;
-  let editor = null;
+  let session = null;
   let clickTimer = 0;
 
-  // 整块双击（不管点在 chip 上还是空白处）都进编辑
+  // 整块双击（点在 chip 上也算）进入编辑
   box.addEventListener("dblclick", (event) => {
     event.preventDefault();
     window.clearTimeout(clickTimer);
     startEdit();
   });
 
-  // chip 单击复制：延迟 220ms，双击时会被上面的 clearTimeout 取消
+  // chip 单击复制：延迟 220ms，双击时取消
   box.addEventListener("click", (event) => {
     const tag = event.target.closest(".mk-mm-tag");
     if (!tag) return;
@@ -1386,51 +1411,107 @@ function bindChipsEditing(box) {
   });
 
   function startEdit() {
-    if (editor) return;
+    if (session) return;
     const model = currentModel();
     if (model && state.busy.get(model.id)) return;
 
-    editor = document.createElement("input");
-    editor.className = "mk-mm-input";
-    editor.style.width = "100%";
-    editor.style.height = "28px";
-    editor.value = (currentMeta().trigger_words || []).join(", ");
-    box.replaceChildren(editor);
-    editor.focus();
-    editor.select();
-
-    editor.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        editor.value = (currentMeta().trigger_words || []).join(", ");
-        stopEdit();
-      } else if (event.key === "Enter") {
-        event.preventDefault();
-        commit();
-      }
+    const words = [...(currentMeta().trigger_words || [])];
+    session = buildWordsEditor(box, words, {
+      onCancel() {
+        session = null;
+        fillChips(currentMeta().trigger_words || []);
+      },
+      async onSave(next) {
+        session = null;
+        fillChips(next);
+        await persistMeta({ trigger_words: next });
+      },
     });
-    editor.addEventListener("blur", commit);
-  }
-
-  function stopEdit() {
-    fillChips(currentMeta().trigger_words || []);
-    editor = null;
-  }
-
-  async function commit() {
-    const value = editor?.value || "";
-    const words = value
-      .split(/[,，\n]/)
-      .map((word) => word.trim())
-      .filter(Boolean);
-    const previous = (currentMeta().trigger_words || []).join("\u0000");
-    stopEdit();
-    if (words.join("\u0000") === previous) return;
-    fillChips(words);
-    await persistMeta({ trigger_words: words });
   }
 
   return { startEdit };
+}
+
+/**
+ * 触发词编辑器：一条一个输入框。
+ * 触发词本身常含逗号、分号甚至换行（例如 "…amateur, candid manner.\n64K photo"），
+ * 用「文本 + 分隔符」编辑必然会把整句切碎，所以这里不做任何分隔符解析。
+ */
+function buildWordsEditor(container, words, handlers) {
+  const wrap = el("div", "mk-mm-wedit");
+  const list = el("div", "mk-mm-wedit-list");
+  const rows = [];
+  wrap.append(list);
+
+  const grow = (input) => {
+    input.style.height = "auto";
+    input.style.height = `${Math.min(input.scrollHeight, 180)}px`;
+  };
+
+  function addRow(value = "") {
+    const row = el("div", "mk-mm-wrow");
+
+    const input = document.createElement("textarea");
+    input.className = "mk-mm-winput";
+    input.rows = 1;
+    input.spellcheck = false;
+    input.value = value;
+    input.placeholder = "这一条触发词";
+    input.addEventListener("input", () => grow(input));
+
+    const del = el("button", "mk-mm-mini mk-mm-wdel");
+    del.type = "button";
+    del.innerHTML = ICON.close;
+    del.title = "删除这一条";
+
+    const entry = { row, input };
+    del.addEventListener("click", () => {
+      const index = rows.indexOf(entry);
+      if (index >= 0) rows.splice(index, 1);
+      row.remove();
+      if (rows.length === 0) addRow();
+    });
+
+    row.append(input, del);
+    list.append(row);
+    rows.push(entry);
+    requestAnimationFrame(() => grow(input));
+    return entry;
+  }
+
+  if (words.length === 0) addRow();
+  else words.forEach((word) => addRow(word));
+
+  const foot = el("div", "mk-mm-wfoot");
+  const add = el("button", "mk-mm-linkbtn", "+ 添加一条");
+  const cancel = el("button", "mk-mm-linkbtn", "取消");
+  const save = el("button", "mk-mm-btn primary", "保存");
+  add.type = "button";
+  cancel.type = "button";
+  save.type = "button";
+
+  add.addEventListener("click", () => addRow().input.focus());
+  cancel.addEventListener("click", () => handlers.onCancel());
+  save.addEventListener("click", () => {
+    const next = rows.map((item) => item.input.value.trim()).filter(Boolean);
+    handlers.onSave(next);
+  });
+  foot.append(add, cancel, save);
+  wrap.append(foot);
+
+  wrap.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      handlers.onCancel();
+    } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      save.click();
+    }
+  });
+
+  container.replaceChildren(wrap);
+  rows[0]?.input.focus();
+  return wrap;
 }
 
 function bindNoteEditing(note) {
