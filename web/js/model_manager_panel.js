@@ -657,6 +657,10 @@ function injectStyles() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.mk-mm-fields {
+  display: grid;
+  gap: 8px;
+}
 .mk-mm-field {
   display: grid;
   gap: 4px;
@@ -665,19 +669,28 @@ function injectStyles() {
   color: var(--descrip-text, #8a8f98);
   font-size: 11px;
 }
-.mk-mm-textarea {
-  min-height: 190px;
-  padding: 9px;
-  border-radius: 8px;
-  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
-  background: rgba(0, 0, 0, 0.22);
-  color: #cfd3d9;
-  font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  resize: vertical;
-  outline: none;
+.mk-mm-field-row {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
 }
-.mk-mm-textarea:focus {
-  border-color: rgba(79, 140, 255, 0.6);
+.mk-mm-field-row .mk-mm-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.mk-mm-open-url {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+.mk-mm-info-note {
+  color: var(--descrip-text, #8a8f98);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.mk-mm-info-note:empty {
+  display: none;
 }
 .mk-mm-drawer-actions {
   display: grid;
@@ -1032,16 +1045,30 @@ function ensureDrawer() {
         <dt>类型</dt><dd data-kv="type"></dd>
         <dt>修改</dt><dd data-kv="time"></dd>
       </dl>
-      <label class="mk-mm-field">
-        <span class="mk-mm-field-label">模型信息（.txt）</span>
-        <textarea class="mk-mm-textarea" spellcheck="false" placeholder="可以从 C 站下载，也可以直接编辑后保存"></textarea>
-      </label>
+      <div class="mk-mm-fields">
+        <label class="mk-mm-field">
+          <span class="mk-mm-field-label">网页地址</span>
+          <div class="mk-mm-field-row">
+            <input class="mk-mm-input" data-field="url" spellcheck="false" placeholder="https://civitai.com/models/…" />
+            <button class="mk-mm-btn mk-mm-open-url" type="button" title="在浏览器打开">打开</button>
+          </div>
+        </label>
+        <label class="mk-mm-field">
+          <span class="mk-mm-field-label">名称</span>
+          <input class="mk-mm-input" data-field="name" spellcheck="false" placeholder="模型 / LoRA 名称" />
+        </label>
+        <label class="mk-mm-field">
+          <span class="mk-mm-field-label">触发词</span>
+          <input class="mk-mm-input" data-field="trigger_words" spellcheck="false" placeholder="多个触发词用逗号分隔" />
+        </label>
+        <div class="mk-mm-info-note"></div>
+      </div>
       <div class="mk-mm-drawer-actions">
         <label class="mk-mm-btn mk-mm-upload">
           <span>替换预览图</span>
           <input class="mk-mm-file" type="file" accept="image/png,image/jpeg,image/webp" />
         </label>
-        <button class="mk-mm-btn mk-mm-save" type="button">保存 .txt</button>
+        <button class="mk-mm-btn mk-mm-save" type="button">保存信息</button>
         <input class="mk-mm-input mk-mm-civitai-input" type="text" spellcheck="false" placeholder="Civitai URL / ID（可选，hash 查不到时填）" />
         <button class="mk-mm-btn is-primary mk-mm-civitai" type="button">从 C 站下载信息</button>
       </div>
@@ -1060,6 +1087,13 @@ function ensureDrawer() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (file) uploadPreview(file);
+  });
+
+  drawer.querySelector(".mk-mm-open-url").addEventListener("click", () => {
+    const value = drawer.querySelector('[data-field="url"]').value.trim();
+    if (!value) return;
+    const url = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+    window.open(url, "_blank", "noopener");
   });
 
   return drawer;
@@ -1086,11 +1120,50 @@ function renderDrawerStatus() {
   statusEl.textContent = busy?.message || "";
   statusEl.classList.toggle("is-error", !!busy?.error);
 
-  for (const selector of [".mk-mm-save", ".mk-mm-civitai", ".mk-mm-upload", ".mk-mm-civitai-input"]) {
+  for (const selector of [
+    ".mk-mm-save",
+    ".mk-mm-civitai",
+    ".mk-mm-upload",
+    ".mk-mm-civitai-input",
+    ".mk-mm-open-url",
+    '.mk-mm-fields [data-field="url"]',
+    '.mk-mm-fields [data-field="name"]',
+    '.mk-mm-fields [data-field="trigger_words"]',
+  ]) {
     const node = state.drawer.querySelector(selector);
     if (node) node.toggleAttribute("disabled", !!busy);
   }
   state.drawer.querySelector(".mk-mm-upload")?.classList.toggle("is-disabled", !!busy);
+}
+
+function fillInfoFields(data) {
+  if (!state.drawer) return;
+  const url = state.drawer.querySelector('[data-field="url"]');
+  const name = state.drawer.querySelector('[data-field="name"]');
+  const words = state.drawer.querySelector('[data-field="trigger_words"]');
+  if (url) url.value = data?.url || "";
+  if (name) name.value = data?.name || "";
+  if (words) words.value = (data?.trigger_words || []).join(", ");
+}
+
+function readInfoFields() {
+  const drawer = state.drawer;
+  const words = drawer.querySelector('[data-field="trigger_words"]').value || "";
+  return {
+    url: drawer.querySelector('[data-field="url"]').value.trim(),
+    name: drawer.querySelector('[data-field="name"]').value.trim(),
+    trigger_words: words
+      .split(/[,，\n]/)
+      .map((word) => word.trim())
+      .filter(Boolean),
+  };
+}
+
+function describeInfoSource(model, cached) {
+  if (cached?.kind === "txt") return "读到的是模型旁的旧 .txt，保存后转成结构化信息";
+  if (cached?.loading) return "读取中…";
+  if (!model.has_info) return "还没有信息，可以手动填，或点「从 C 站下载信息」";
+  return "";
 }
 
 function openDrawer(model) {
@@ -1107,17 +1180,17 @@ function openDrawer(model) {
   renderHero(model);
   renderDrawerStatus();
 
-  const textarea = drawer.querySelector(".mk-mm-textarea");
   const cached = state.infoCache.get(model.id);
-  textarea.value = cached?.text || "";
-  textarea.placeholder = model.has_info ? "读取中…" : "还没有 .txt，可以直接写内容后保存";
+  fillInfoFields(cached?.data);
+  const note = drawer.querySelector(".mk-mm-info-note");
+  if (note) note.textContent = describeInfoSource(model, cached);
 
   // 高亮当前卡片
   for (const card of state.listEl?.querySelectorAll(".mk-mm-card") || []) {
     card.classList.toggle("is-active", card.dataset.id === model.id);
   }
 
-  if (model.has_info && !cached?.text) loadInfo(model);
+  if (model.has_info && !cached) loadInfo(model);
 }
 
 function renderHero(model, stamp = 0) {
@@ -1152,20 +1225,32 @@ function closeDrawer() {
 
 async function loadInfo(model) {
   if (!model.info_url) return;
-  state.infoCache.set(model.id, { loading: true, text: "", error: false });
+  state.infoCache.set(model.id, { loading: true, kind: null, data: null });
 
   try {
     const response = await api.fetchApi(model.info_url, { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
-    const text = typeof payload.text === "string" ? payload.text : "";
-    state.infoCache.set(model.id, { loading: false, text, error: false });
+    const entry = {
+      loading: false,
+      kind: payload.kind || "json",
+      data: payload.data || null,
+      error: false,
+    };
+    state.infoCache.set(model.id, entry);
+
     if (state.activeId === model.id) {
-      const textarea = state.drawer.querySelector(".mk-mm-textarea");
-      if (textarea && textarea.value.trim() === "") textarea.value = text;
+      const urlField = state.drawer.querySelector('[data-field="url"]');
+      const nameField = state.drawer.querySelector('[data-field="name"]');
+      // 用户已经动过表单就不覆盖
+      if (!urlField?.value && !nameField?.value) {
+        fillInfoFields(entry.data);
+        const note = state.drawer.querySelector(".mk-mm-info-note");
+        if (note) note.textContent = describeInfoSource(model, entry);
+      }
     }
   } catch (error) {
-    state.infoCache.set(model.id, { loading: false, text: "", error: true });
+    state.infoCache.set(model.id, { loading: false, kind: null, data: null, error: true });
     console.error("[MKTheme] 读取模型信息失败", error);
   }
 }
@@ -1174,23 +1259,30 @@ async function saveInfo() {
   const model = currentModel();
   if (!model || state.busy.get(model.id)) return;
 
-  const text = state.drawer.querySelector(".mk-mm-textarea").value;
-  setDrawerBusy("save", "正在保存 .txt…");
+  const data = readInfoFields();
+  setDrawerBusy("save", "正在保存信息…");
 
   try {
     const response = await api.fetchApi(model.save_info_url, {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ data }),
     });
     const payload = await readPayload(response);
     if (!response.ok) throw new Error(payload.message || `HTTP ${response.status}`);
 
     model.has_info = true;
     if (payload.info_url) model.info_url = payload.info_url;
-    state.infoCache.set(model.id, { loading: false, text, error: false });
-    setDrawerBusy("save", `已保存：${payload.saved_info || "info/*.txt"}`);
+    state.infoCache.set(model.id, {
+      loading: false,
+      kind: payload.kind || "json",
+      data: payload.data || data,
+      error: false,
+    });
+    const note = state.drawer.querySelector(".mk-mm-info-note");
+    if (note) note.textContent = "";
+    setDrawerBusy("save", `已保存：${payload.saved_info || "info/*.json"}`);
     refreshBadge(model);
     setTimeout(() => setDrawerBusy(null), 2200);
   } catch (error) {
@@ -1217,9 +1309,17 @@ async function downloadCivitai() {
     const payload = await readPayload(response);
     if (!response.ok) throw new Error(payload.message || `HTTP ${response.status}`);
 
-    const text = typeof payload.text === "string" ? payload.text : "";
-    state.infoCache.set(model.id, { loading: false, text, error: false });
-    state.drawer.querySelector(".mk-mm-textarea").value = text;
+    const data = payload.data || null;
+    state.infoCache.set(model.id, {
+      loading: false,
+      kind: payload.kind || "json",
+      data,
+      error: false,
+    });
+    fillInfoFields(data);
+    const note = state.drawer.querySelector(".mk-mm-info-note");
+    if (note) note.textContent = "";
+
     model.has_info = true;
     if (payload.info_url) model.info_url = payload.info_url;
     if (payload.preview_url) {

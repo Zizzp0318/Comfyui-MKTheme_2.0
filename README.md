@@ -29,7 +29,8 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 - **左树**：库 → 分类（主模型 / LoRA / 其它）→ 目录（checkpoints、clip…）→ 子目录，每级带数量；折叠状态记在 `localStorage`。
 - **右网格**：`auto-fill minmax(150px,1fr)`，3:4 封面，名称 + 大小 · 类型；封面角标显示是否有 `.txt`、是否有预览图。
 - **排序**：名称 / 大小 / 时间；底栏「只看缺失」一键筛出缺信息或缺图的模型。
-- **详情抽屉**：大图（点击开原图）、路径 / 大小 / 类型 / 修改时间、`.txt` 编辑框，以及「替换预览图 / 保存 .txt / 从 C 站下载信息」。
+- **详情抽屉**：大图（点击开原图）、路径 / 大小 / 类型 / 修改时间，三个可编辑字段（网页地址 / 名称 / 触发词），
+  以及「替换预览图 / 保存信息 / 从 C 站下载信息」。
 - **面板可拖宽**：拖右边缘调宽，宽度记在 `localStorage`（最小 880）。
 - `Esc` 先关抽屉、再关面板。
 
@@ -40,14 +41,34 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 ```text
 <ComfyUI>/user/default/MKTheme_2.0/
 ├─ previews/<model_id>.<ext>     # 预览图（上传或 C 站下载）
-├─ info/<model_id>.txt           # 模型信息
+├─ info/<model_id>.json          # 结构化信息（见下）
+├─ info/<model_id>.txt           # 旧纯文本，只读兜底
 └─ cache/thumbs/<hash>.jpg       # 网格缩略图缓存，可随时删
 ```
 
+`info/<id>.json` 只存真正有用的三件事，外加少量辅助字段：
+
+```json
+{
+  "url": "https://civitai.com/models/1318945?modelVersionId=3218603",
+  "name": "One Obsession v24",
+  "trigger_words": ["one obsession", "1girl"],
+  "base_model": "SDXL 1.0",
+  "model_id": 1318945,
+  "version_id": 3218603,
+  "source": "civitai",
+  "updated_at": 1796476432
+}
+```
+
+- **`url`**：C 站模型页的精确地址（带 `modelVersionId`，点「打开」直接跳转）
+- **`name`**：模型 / LoRA 名字
+- **`trigger_words`**：触发词数组，界面里按逗号分隔编辑
+
 `model_id` = 模型绝对路径的 sha256 前 16 位。这样升级/重装插件、换 `custom_nodes` 目录都不丢数据。
 
-读取时**优先读这里**，找不到再回退到模型旁边的旧同名文件（`<模型名>.txt` / `<模型名>.png`），
-所以老数据不用迁移就能显示；一旦在面板里保存过，之后就以新位置为准。
+读取时**优先读 `info/<id>.json`**，没有就回退 `info/<id>.txt`（新目录里的旧文本），再回退模型旁边的旧同名文件。
+旧 `.txt` 无论只有一行下载地址还是 `键: 值` 格式，都会被解析成上面三个字段显示，保存后即转成 json。
 
 ### 后端能力
 
@@ -56,16 +77,17 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 - 扫描 `models` 目录（含 `extra_model_paths.yaml` 登记的路径），按「主模型 / LoRA / 其它」分类。
 - 预览图支持 `?w=320` 生成缩略图（Pillow 缩放后缓存到 `cache/thumbs`），网格只加载小图，详情里才取原图。
 - **从 C 站下载**：按文件 SHA256（含 safetensors 的 `sshs_model_hash` 等元数据、旧版 8 位 hash）查 Civitai，
-  写入 `info/<id>.txt` 并把版本首图下载到 `previews/`；hash 匹配不上时可填 Civitai 模型页 URL 或 ID 手动绑定。
+  把网页地址 / 名字 / 触发词写进 `info/<id>.json`，并把版本首图下载到 `previews/`；
+  hash 匹配不上时可填 Civitai 模型页 URL 或 ID 手动绑定。
   C 站接口有镜像回退：`civitai.com` → `civitai.work` → `civitai.top` → `civitai.red`。
 
 路由前缀是 `/mk-theme-2/model-manager/*`（旧插件用的是 `/mk-theme/*`），新旧两个插件可共存于同一套 ComfyUI。
 
 ```text
-GET  /mk-theme-2/model-manager/models                 模型清单（含 has_info / has_preview / data_dir / scanned_at）
+GET  /mk-theme-2/model-manager/models                 模型清单（含 has_info / info_kind / has_preview / data_dir）
 GET  /mk-theme-2/model-manager/preview/{token}?w=320  预览图 / 缩略图
-GET  /mk-theme-2/model-manager/info/{token}           读取信息
-POST /mk-theme-2/model-manager/save-info/{token}      写入 info/<id>.txt（临时文件 + 原子替换）
+GET  /mk-theme-2/model-manager/info/{token}           返回 {kind: json|txt, data: {url,name,trigger_words,...}}
+POST /mk-theme-2/model-manager/save-info/{token}      写入 info/<id>.json（也兼容旧的 {text}）
 POST /mk-theme-2/model-manager/upload-preview/{token} 上传替换预览图
 POST /mk-theme-2/model-manager/civitai/{token}        抓取 C 站信息（可带 model_url_or_id）
 ```
