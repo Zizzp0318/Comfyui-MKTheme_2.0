@@ -1,16 +1,17 @@
 /**
- * MKTheme · 模型管理器面板
+ * MKTheme · 模型管理器面板（视觉重做版）
  * ---------------------------------------------------------------------------
- * 由 Run 栏 MK 菜单的「模型管理器」唤起（window.MKThemeModelManager.open()）。
+ * 由 Run 栏 MK 菜单唤起：window.MKThemeModelManager.open()
  * 本文件独立于 mk_runbar_button.js：ComfyUI 会把 web/ 下所有 .js 当扩展加载，
- * 所以这里不 import 别的扩展文件，只挂一个全局入口，避免模块被执行两遍。
+ * 所以这里不 import 别的扩展文件，只挂一个全局入口，避免被执行两遍。
  *
- * 布局：顶栏（搜索/刷新/关闭） + 左目录树 + 右模型网格 + 底栏
- *       点卡片 → 右侧 400px 详情抽屉（目录树不动）
+ * 布局：顶栏（品牌 / 搜索 / 刷新 / 关闭） + 左目录树 + 右模型网格 + 底栏
+ *       点卡片 → 右侧抽屉（规格 / 信息 / 触发词 / 备注，底部固定 C 站操作栏）
  *
- * 数据：GET /mk-theme-2/model-manager/models 一次性拿全量，前端做树/过滤/排序。
- * 预览图走 /preview/<token>?w=320 缩略图，详情里才取原图。
- * 预览图与 .txt 都保存在 <ComfyUI>/user/default/MKTheme_2.0/。
+ * 图片：网格封面与详情大图都是 2:3 画框 + object-fit: contain，
+ *       横图竖图都完整显示，不足的地方露黑底（letterbox），不裁切。
+ *
+ * 数据：GET /mk-theme-2/model-manager/models 一次拿全量，前端做树/过滤/排序
  * ---------------------------------------------------------------------------
  */
 
@@ -25,8 +26,8 @@ const ROOT_ID = "mk-mm-root";
 const WIDTH_KEY = "MKTheme.ModelManager.Width";
 const COLLAPSE_KEY = "MKTheme.ModelManager.Collapsed";
 const THUMB_WIDTH = 320;
-const DEFAULT_WIDTH = 1180;
-const MIN_WIDTH = 880;
+const DEFAULT_WIDTH = 1220;
+const MIN_WIDTH = 900;
 const CATEGORY_LABELS = { main: "主模型", lora: "LoRA", other: "其它" };
 const CATEGORY_ORDER = ["main", "lora", "other"];
 const SORTS = [
@@ -52,8 +53,8 @@ const state = {
   missingOnly: false,
   collapsed: readCollapsed(),
   activeId: null,
-  infoCache: new Map(), // id -> { loading, text, error }
-  busy: new Map(), // id -> { kind, message, error }
+  infoCache: new Map(),
+  busy: new Map(),
   width: readWidth(),
 };
 
@@ -62,7 +63,7 @@ const state = {
 function readWidth() {
   const value = Number(localStorage.getItem(WIDTH_KEY));
   if (!Number.isFinite(value) || value < MIN_WIDTH) return DEFAULT_WIDTH;
-  return Math.min(value, Math.max(MIN_WIDTH, window.innerWidth - 60));
+  return Math.min(value, Math.max(MIN_WIDTH, window.innerWidth - 48));
 }
 
 function readCollapsed() {
@@ -78,7 +79,7 @@ function saveCollapsed() {
   try {
     localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...state.collapsed]));
   } catch {
-    // 隐私模式写不进去也不影响当前会话
+    // 隐私模式写不进去也不影响使用
   }
 }
 
@@ -142,11 +143,15 @@ function el(tag, className, text) {
   return node;
 }
 
-function setBusy(id, value) {
-  if (value) state.busy.set(id, value);
-  else state.busy.delete(id);
-  renderStatus();
-}
+const ICON = {
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
+  open: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M10 14 20 4"/><path d="M20 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4"/></svg>',
+  image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="M4.5 17l4.6-4.8 3.3 3.4 2.9-3.2L19.5 17"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.6 6.6"/><path d="M20 4v7h-7"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>',
+};
 
 // ── 样式 ───────────────────────────────────────────────────────────────────
 
@@ -157,6 +162,18 @@ function injectStyles() {
   style.id = STYLE_ID;
   style.textContent = `
 .mk-mm-backdrop {
+  --bg: #0a0b0d;
+  --panel: #101216;
+  --panel-2: #14171c;
+  --surface: #171b21;
+  --line: rgba(255, 255, 255, 0.07);
+  --line-2: rgba(255, 255, 255, 0.12);
+  --text: #e9ecf1;
+  --text-2: #a6adb8;
+  --text-3: #727a86;
+  --accent: #7aa2ff;
+  --ease: cubic-bezier(0.22, 0.68, 0.32, 1);
+
   position: fixed;
   inset: 0;
   z-index: 10070;
@@ -164,469 +181,393 @@ function injectStyles() {
   align-items: center;
   justify-content: center;
   padding: 4vh 2vw;
-  background: rgba(8, 9, 11, 0.55);
+  background: rgba(6, 8, 11, 0.62);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.16s ease;
 }
-.mk-mm-backdrop.is-open {
-  opacity: 1;
-  pointer-events: auto;
-}
+.mk-mm-backdrop.is-open { opacity: 1; pointer-events: auto; }
 
 .mk-mm-panel {
   position: relative;
-  height: min(780px, 86vh);
+  height: min(800px, 88vh);
   max-width: calc(100vw - 40px);
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: 64px minmax(0, 1fr) 52px;
   overflow: hidden;
-  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.14));
-  border-radius: 14px;
-  background: var(--comfy-menu-bg, #1d1f23);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
-  color: var(--fg-color, #e6e6e6);
-  font: 400 13px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  letter-spacing: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.62);
+  color: var(--text);
+  font: 400 13px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   transform: translateY(10px) scale(0.994);
-  transition: transform 0.16s ease;
+  transition: transform 0.18s var(--ease);
 }
-.mk-mm-backdrop.is-open .mk-mm-panel {
-  transform: none;
+.mk-mm-backdrop.is-open .mk-mm-panel { transform: none; }
+.mk-mm-panel.is-resizing { transition: none; user-select: none; }
+
+.mk-mm-panel *::-webkit-scrollbar { width: 10px; height: 10px; }
+.mk-mm-panel *::-webkit-scrollbar-track { background: transparent; }
+.mk-mm-panel *::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14) padding-box;
 }
-.mk-mm-panel.is-resizing {
-  transition: none;
-  user-select: none;
-}
+.mk-mm-panel *::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.24) padding-box; }
 
 /* ── 顶栏 ── */
 .mk-mm-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
+  gap: 14px;
+  padding: 0 16px 0 18px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.028), transparent);
 }
-.mk-mm-head-icon {
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  border-radius: 7px;
-  background: rgba(79, 140, 255, 0.14);
-  color: #9dc0ff;
-  font-size: 12px;
+.mk-mm-brand { display: flex; align-items: center; gap: 11px; }
+.mk-mm-mark {
+  width: 30px; height: 30px;
+  border-radius: 9px;
+  display: grid; place-items: center;
+  background: linear-gradient(150deg, #93b4ff, #5d86e8 55%, #2f4a9c);
+  box-shadow: 0 6px 16px rgba(88, 130, 232, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.14) inset;
+  color: #0a1024;
+  font: 800 12px/1 ui-sans-serif, sans-serif;
+  letter-spacing: 0.04em;
 }
-.mk-mm-head-titles {
-  min-width: 0;
-}
-.mk-mm-head-title {
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-.mk-mm-head-sub {
-  color: var(--descrip-text, #8a8f98);
-  font-size: 11px;
-}
-.mk-mm-head-spacer {
-  flex: 1 1 auto;
-}
+.mk-mm-titles h1 { margin: 0; font-size: 14.5px; font-weight: 650; letter-spacing: 0.01em; }
+.mk-mm-titles p { margin: 2px 0 0; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+.mk-mm-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .mk-mm-search {
-  width: 300px;
-  max-width: 40vw;
-  height: 30px;
+  display: flex; align-items: center; gap: 8px;
+  width: 300px; max-width: 34vw; height: 34px;
   padding: 0 10px;
-  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.14));
-  border-radius: 7px;
-  background: var(--comfy-input-bg, rgba(0, 0, 0, 0.22));
-  color: var(--fg-color, #e6e6e6);
-  font: inherit;
-  font-size: 12px;
-  outline: none;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-3);
+  transition: border-color 0.16s var(--ease), background-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
 }
-.mk-mm-search:focus {
-  border-color: rgba(79, 140, 255, 0.6);
+.mk-mm-search:focus-within {
+  border-color: rgba(122, 162, 255, 0.55);
+  background: rgba(122, 162, 255, 0.06);
+  box-shadow: 0 0 0 3px rgba(122, 162, 255, 0.1);
 }
+.mk-mm-search svg { width: 14px; height: 14px; flex: none; }
+.mk-mm-search input {
+  flex: 1; min-width: 0;
+  border: 0; outline: 0; background: transparent;
+  color: var(--text); font: inherit; font-size: 12.5px;
+}
+.mk-mm-search input::placeholder { color: var(--text-3); }
+
 .mk-mm-icon-btn {
-  width: 30px;
-  height: 30px;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.14));
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.04);
-  color: inherit;
-  font-size: 13px;
+  width: 34px; height: 34px; flex: none;
+  display: grid; place-items: center;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-2);
   cursor: pointer;
+  transition: all 0.16s var(--ease);
 }
-.mk-mm-icon-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
+.mk-mm-icon-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+.mk-mm-icon-btn svg { width: 15px; height: 15px; }
 
 /* ── 主体 ── */
 .mk-mm-body {
   position: relative;
   min-height: 0;
   display: grid;
-  grid-template-columns: 246px minmax(0, 1fr);
+  grid-template-columns: 236px minmax(0, 1fr);
 }
 
-.mk-mm-tree {
+.mk-mm-side {
   min-height: 0;
   overflow: auto;
-  padding: 8px 6px 12px;
-  border-right: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
-  background: rgba(0, 0, 0, 0.14);
+  padding: 12px 10px 16px;
+  border-right: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.18);
 }
-.mk-mm-tree-label {
-  padding: 6px 8px 4px;
-  color: var(--descrip-text, #8a8f98);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.mk-mm-side-label {
+  padding: 4px 10px 8px;
+  color: var(--text-3);
+  font-size: 10.5px; font-weight: 600;
+  letter-spacing: 0.1em; text-transform: uppercase;
 }
 .mk-mm-row {
-  width: 100%;
-  height: 30px;
   display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) auto;
-  gap: 6px;
-  align-items: center;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--fg-color, #e6e6e6);
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-.mk-mm-row:hover {
-  background: rgba(255, 255, 255, 0.05);
-}
-.mk-mm-row.is-active {
-  background: rgba(79, 140, 255, 0.16);
-  border-color: rgba(79, 140, 255, 0.45);
-}
-.mk-mm-row.is-active .mk-mm-row-name {
-  color: #cfe0ff;
-  font-weight: 600;
-}
-.mk-mm-chev,
-.mk-mm-chev-btn {
-  color: #767c86;
-  font-size: 10px;
-  line-height: 1;
-  text-align: center;
-}
-.mk-mm-chev-btn {
-  cursor: pointer;
-  border-radius: 3px;
-}
-.mk-mm-chev-btn:hover {
-  color: #cfe0ff;
-}
-.mk-mm-row-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mk-mm-row-count {
-  color: var(--descrip-text, #8a8f98);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.mk-mm-main {
-  min-width: 0;
-  min-height: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-}
-.mk-mm-crumb {
-  display: flex;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
+  width: 100%; height: 31px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  font: inherit; font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s var(--ease), color 0.14s var(--ease);
 }
-.mk-mm-crumb-path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #d6d9de;
-  font-size: 12px;
+.mk-mm-row:hover { background: rgba(255, 255, 255, 0.045); color: var(--text); }
+.mk-mm-row.is-active {
+  background: linear-gradient(90deg, rgba(122, 162, 255, 0.18), rgba(122, 162, 255, 0.06));
+  border-color: rgba(122, 162, 255, 0.28);
+  color: #e2ebff;
   font-weight: 600;
 }
-.mk-mm-crumb-count {
-  color: var(--descrip-text, #8a8f98);
-  font-size: 11px;
-  white-space: nowrap;
+.mk-mm-chev { width: 14px; height: 14px; display: grid; place-items: center; color: #8b939f; }
+.mk-mm-row.has-kids .mk-mm-chev::before {
+  content: "";
+  width: 5px; height: 5px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  margin-left: 3px;
+  transition: transform 0.16s var(--ease);
 }
+.mk-mm-row.has-kids.is-open .mk-mm-chev::before { transform: rotate(45deg); margin: 0 0 2px 0; }
+.mk-mm-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-mm-n { color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.mk-mm-row.is-active .mk-mm-n { color: rgba(226, 235, 255, 0.7); }
+
+.mk-mm-group { margin-top: 6px; }
+.mk-mm-children { margin-left: 15px; padding-left: 8px; border-left: 1px solid var(--line); }
+.mk-mm-children.is-collapsed { display: none; }
+
+.mk-mm-main {
+  min-width: 0; min-height: 0;
+  display: grid;
+  grid-template-rows: 48px minmax(0, 1fr);
+}
+.mk-mm-toolbar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.mk-mm-crumbs { font-size: 12.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-mm-crumbs span { color: var(--text-3); font-weight: 400; margin: 0 6px; }
+.mk-mm-count {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-2);
+  font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.mk-mm-toolbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .mk-mm-seg {
-  margin-left: auto;
   display: flex;
-  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.14));
-  border-radius: 7px;
-  overflow: hidden;
+  padding: 2px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.25);
 }
-.mk-mm-seg-item {
-  padding: 4px 9px;
-  border: 0;
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--descrip-text, #8a8f98);
-  font: inherit;
-  font-size: 11px;
+.mk-mm-seg button {
+  height: 26px; padding: 0 11px;
+  border: 0; border-radius: 7px;
+  background: none;
+  color: var(--text-3);
+  font: inherit; font-size: 11.5px; font-weight: 500;
   cursor: pointer;
+  transition: all 0.14s var(--ease);
 }
-.mk-mm-seg-item.is-on {
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--fg-color, #e6e6e6);
-}
+.mk-mm-seg button:hover { color: var(--text); }
+.mk-mm-seg button.is-on { background: rgba(255, 255, 255, 0.10); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
 
 .mk-mm-grid {
-  min-height: 0;
-  overflow: auto;
-  padding: 14px;
+  min-height: 0; overflow: auto;
+  padding: 16px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 14px 12px;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  grid-auto-rows: max-content;
+  gap: 14px;
   align-content: start;
 }
+
+/* 卡片：2:3 画框，图片 contain（横竖都不裁） */
 .mk-mm-card {
   min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
   cursor: pointer;
-  outline: none;
+  text-align: left;
+  color: inherit;
+  transition: transform 0.18s var(--ease), border-color 0.18s var(--ease), box-shadow 0.18s var(--ease);
 }
+.mk-mm-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(122, 162, 255, 0.34);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.42);
+}
+.mk-mm-card.is-active {
+  border-color: rgba(122, 162, 255, 0.75);
+  box-shadow: 0 0 0 1px rgba(122, 162, 255, 0.45), 0 14px 30px rgba(0, 0, 0, 0.42);
+}
+
 .mk-mm-cover {
   position: relative;
-  aspect-ratio: 3 / 4;
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: linear-gradient(
-    145deg,
-    hsl(var(--mk-mm-h, 220) 30% 30%),
-    hsl(var(--mk-mm-h, 220) 28% 16%)
-  );
+  aspect-ratio: 2 / 3;
+  background: #07090b;
   overflow: hidden;
-  display: grid;
-  place-items: center;
 }
 .mk-mm-cover img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  background: #000;
   display: block;
 }
-.mk-mm-cover::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 60%, rgba(0, 0, 0, 0.35));
+.mk-mm-cover.is-empty {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  background: linear-gradient(180deg, #171a1f, #101317);
+  color: rgba(255, 255, 255, 0.22);
 }
-.mk-mm-letter {
-  font-size: 26px;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.3);
-  letter-spacing: 0.04em;
-}
-.mk-mm-badges {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  display: flex;
-  gap: 4px;
-  z-index: 1;
-}
+.mk-mm-cover.is-empty svg { width: 22px; height: 22px; }
+.mk-mm-cover.is-empty span { font-size: 10px; letter-spacing: 0.06em; }
+
 .mk-mm-badge {
-  height: 17px;
-  padding: 0 4px;
-  display: inline-flex;
-  align-items: center;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(0, 0, 0, 0.6);
-  color: #d4d7dc;
-  font-size: 9px;
-  font-weight: 600;
-  line-height: 1;
+  position: absolute;
+  top: 8px; left: 8px;
+  z-index: 2;
+  height: 19px; padding: 0 6px;
+  display: inline-flex; align-items: center;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(8, 10, 14, 0.62);
+  backdrop-filter: blur(6px);
+  color: #939ba6;
+  font-size: 9.5px; font-weight: 600; letter-spacing: 0.02em;
 }
-.mk-mm-badge.is-warn {
-  color: #ffcf7a;
-  border-color: rgba(255, 207, 122, 0.35);
-}
-.mk-mm-card.is-active .mk-mm-cover {
-  border-color: rgba(79, 140, 255, 0.85);
-  box-shadow: 0 0 0 2px rgba(79, 140, 255, 0.35);
-}
-.mk-mm-card:focus-visible .mk-mm-cover {
-  border-color: rgba(79, 140, 255, 0.6);
-}
-.mk-mm-card-name {
-  margin-top: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+
+.mk-mm-card-body { padding: 9px 10px 11px; }
+.mk-mm-card-name { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-mm-card-meta {
-  margin-top: 2px;
-  color: var(--descrip-text, #8a8f98);
+  margin-top: 3px;
+  color: var(--text-3);
   font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.mk-mm-dot { margin: 0 5px; opacity: 0.5; }
 
 /* ── 底栏 ── */
 .mk-mm-foot {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 14px;
-  border-top: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
-  color: var(--descrip-text, #8a8f98);
-  font-size: 11px;
+  display: flex; align-items: center; gap: 12px;
+  padding: 0 16px;
+  border-top: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--text-3);
+  font-size: 11.5px;
 }
-.mk-mm-status {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.mk-mm-foot-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.mk-mm-chip {
+  height: 28px; padding: 0 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-2);
+  font: inherit; font-size: 11.5px;
+  cursor: pointer;
+  transition: all 0.14s var(--ease);
 }
-.mk-mm-foot-spacer {
-  flex: 1 1 auto;
-}
-.mk-mm-scanned {
-  white-space: nowrap;
-}
+.mk-mm-chip:hover { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+.mk-mm-chip.is-on { color: #ffe0b0; border-color: rgba(255, 201, 120, 0.36); background: rgba(255, 201, 120, 0.12); }
+
 .mk-mm-btn {
-  height: 28px;
-  padding: 0 11px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.14));
-  border-radius: 7px;
+  height: 30px; padding: 0 13px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
   background: rgba(255, 255, 255, 0.05);
-  color: var(--fg-color, #e6e6e6);
-  font: 600 12px/1 system-ui, sans-serif;
+  color: var(--text);
+  font: 600 12px/1 inherit;
   cursor: pointer;
   white-space: nowrap;
+  transition: all 0.14s var(--ease);
 }
-.mk-mm-btn:hover:not(:disabled):not(.is-disabled) {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(79, 140, 255, 0.5);
+.mk-mm-btn:hover { background: rgba(255, 255, 255, 0.10); border-color: rgba(255, 255, 255, 0.2); }
+.mk-mm-btn.primary {
+  background: linear-gradient(180deg, #87aaff, #6d94f2);
+  border-color: #7ea3f7;
+  color: #0a1024;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.35) inset, 0 6px 16px rgba(93, 134, 232, 0.26);
 }
-.mk-mm-btn.is-primary {
-  background: rgba(79, 140, 255, 0.16);
-  border-color: rgba(79, 140, 255, 0.5);
-  color: #dbe7ff;
-}
-.mk-mm-btn.is-on {
-  background: rgba(255, 207, 122, 0.16);
-  border-color: rgba(255, 207, 122, 0.45);
-  color: #ffe6b8;
-}
-.mk-mm-btn:disabled,
-.mk-mm-btn.is-disabled {
-  opacity: 0.55;
-  cursor: default;
-}
+.mk-mm-btn.primary:hover { filter: brightness(1.06); }
+.mk-mm-btn svg { width: 14px; height: 14px; }
 
 .mk-mm-empty {
   grid-column: 1 / -1;
-  margin-top: 24px;
-  color: var(--descrip-text, #8a8f98);
+  margin-top: 28px;
+  color: var(--text-3);
   font-size: 12px;
   text-align: center;
 }
 
-/* ── 详情抽屉 ── */
+/* ── 抽屉 ── */
 .mk-mm-scrim {
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 246px;
-  z-index: 1;
-  background: rgba(0, 0, 0, 0.34);
+  top: 0; right: 0; bottom: 0; left: 236px;
+  z-index: 3;
+  background: rgba(6, 8, 11, 0.52);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.18s ease;
+  transition: opacity 0.2s var(--ease);
 }
-.mk-mm-panel.is-detail .mk-mm-scrim {
-  opacity: 1;
-  pointer-events: auto;
-}
+.mk-mm-panel.is-detail .mk-mm-scrim { opacity: 1; pointer-events: auto; }
 
 .mk-mm-drawer {
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 400px;
-  max-width: 92%;
+  top: 0; right: 0; bottom: 0;
+  width: 448px;
+  max-width: 94%;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  z-index: 2;
-  border-left: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
-  background: #22252a;
-  box-shadow: -18px 0 48px rgba(0, 0, 0, 0.36);
-  transform: translateX(101%);
-  transition: transform 0.18s ease;
+  grid-template-rows: 62px minmax(0, 1fr) 64px;
+  background: var(--panel-2);
+  border-left: 1px solid var(--line-2);
+  box-shadow: -26px 0 60px rgba(0, 0, 0, 0.45);
+  transform: translateX(102%);
+  transition: transform 0.22s var(--ease);
+  z-index: 4;
 }
-.mk-mm-panel.is-detail .mk-mm-drawer {
-  transform: none;
-}
+.mk-mm-panel.is-detail .mk-mm-drawer { transform: none; }
 
-.mk-mm-drawer-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
+.mk-mm-dhead {
+  display: flex; align-items: center; gap: 10px;
+  padding: 0 14px 0 18px;
+  border-bottom: 1px solid var(--line);
 }
-.mk-mm-drawer-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  font-weight: 700;
+.mk-mm-dhead > div { flex: 1; min-width: 0; }
+.mk-mm-dhead h2 {
+  margin: 0; font-size: 14px; font-weight: 650;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.mk-mm-drawer-body {
-  min-height: 0;
-  overflow: auto;
-  padding: 10px 12px;
-  display: grid;
-  gap: 8px;
-  align-content: start;
-}
+.mk-mm-dhead p { margin: 3px 0 0; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+.mk-mm-dbody { min-height: 0; overflow: auto; padding: 16px 18px 22px; }
+
+/* 详情大图：2:3 画框 + contain，最高 420 免得把正文挤没 */
+/* 详情大图：真正 2:3（高度定、宽度按比例反推、居中），图片 contain 不裁切 */
 .mk-mm-hero {
+  --hero-h: clamp(260px, 42vh, 400px);
   position: relative;
-  width: 100%;
-  height: 170px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: linear-gradient(
-    145deg,
-    hsl(var(--mk-mm-h, 220) 30% 30%),
-    hsl(var(--mk-mm-h, 220) 28% 16%)
-  );
-  display: grid;
-  place-items: center;
+  width: calc(var(--hero-h) * 2 / 3);
+  max-width: 100%;
+  height: var(--hero-h);
+  margin: 0 auto;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: #07090b;
   overflow: hidden;
 }
 .mk-mm-hero img {
@@ -634,292 +575,212 @@ function injectStyles() {
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  background: #000;
   display: block;
 }
-.mk-mm-hero .mk-mm-letter {
-  font-size: 30px;
-}
-.mk-mm-hero-replace {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 1;
-  height: 24px;
-  padding: 0 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.56);
-  color: #f2f2f2;
-  font: 600 11px/1 system-ui, sans-serif;
-  white-space: nowrap;
-  cursor: pointer;
-  overflow: hidden;
-  opacity: 0.82;
-  transition: opacity 0.15s ease, background-color 0.15s ease;
-}
-.mk-mm-hero-replace:hover {
-  opacity: 1;
-  background: rgba(0, 0, 0, 0.72);
-}
-.mk-mm-hero-replace.is-disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.mk-mm-hero-replace .mk-mm-file {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.mk-mm-kv {
+.mk-mm-hero.is-empty {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  gap: 3px 8px;
-  margin: 0;
-  font-size: 12px;
-}
-.mk-mm-kv dt {
-  color: var(--descrip-text, #8a8f98);
-}
-.mk-mm-kv dd {
-  margin: 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mk-mm-fields {
-  display: grid;
+  place-items: center;
+  align-content: center;
   gap: 8px;
+  background: linear-gradient(180deg, #171a1f, #101317);
+  color: rgba(255, 255, 255, 0.22);
 }
-.mk-mm-field {
-  display: grid;
-  gap: 4px;
-}
-.mk-mm-field-label {
-  color: var(--descrip-text, #8a8f98);
-  font-size: 11px;
-}
-.mk-mm-field-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-.mk-mm-field-view {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.mk-mm-field-view[hidden] {
-  display: none;
-}
-.mk-mm-field-value {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 3px 0;
-  border-bottom: 1px dashed transparent;
-  color: #d6d9de;
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: text;
-}
-.mk-mm-field-value:hover {
-  border-bottom-color: rgba(255, 255, 255, 0.18);
-}
-.mk-mm-field-value.is-empty {
-  color: var(--descrip-text, #8a8f98);
-}
-.mk-mm-field-editor {
-  width: 100%;
-  height: 26px;
-}
-.mk-mm-field-editor[hidden] {
-  display: none;
-}
-.mk-mm-copy,
-.mk-mm-open-url {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--descrip-text, #8a8f98);
+.mk-mm-hero.is-empty svg { width: 26px; height: 26px; }
+.mk-mm-hero.is-empty span { font-size: 10.5px; letter-spacing: 0.06em; }
+
+.mk-mm-ghost {
+  position: absolute; top: 9px; right: 9px;
+  height: 27px; padding: 0 9px;
+  display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 7px;
+  background: rgba(8, 10, 14, 0.55);
+  backdrop-filter: blur(8px);
+  color: #eef1f6;
+  font: 600 11px/1 inherit;
   cursor: pointer;
-  padding: 0;
+  overflow: hidden;
+  transition: all 0.15s var(--ease);
 }
-.mk-mm-copy:hover,
-.mk-mm-open-url:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--fg-color, #e6e6e6);
-}
-.mk-mm-copy.is-copied {
-  color: #8fd14f;
-  border-color: rgba(143, 209, 79, 0.5);
-}
-.mk-mm-copy svg,
-.mk-mm-open-url svg {
-  width: 13px;
-  height: 13px;
-  display: block;
-}
-.mk-mm-info-note {
-  color: var(--descrip-text, #8a8f98);
-  font-size: 11px;
-  line-height: 1.4;
-}
-.mk-mm-info-note:empty {
-  display: none;
+.mk-mm-ghost:hover { background: rgba(8, 10, 14, 0.78); border-color: rgba(255, 255, 255, 0.34); }
+.mk-mm-ghost svg { width: 13px; height: 13px; }
+.mk-mm-ghost .mk-mm-file { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+.mk-mm-block { margin-top: 20px; }
+.mk-mm-block > h3 {
+  margin: 0 0 9px;
+  color: var(--text-3);
+  font-size: 10.5px; font-weight: 600;
+  letter-spacing: 0.1em; text-transform: uppercase;
 }
 
-/* ── 使用提示 / 作者说明 ── */
-.mk-mm-docs {
+.mk-mm-specs {
+  margin: 0;
   display: grid;
-  gap: 8px;
-  align-content: start;
-}
-.mk-mm-doc {
-  align-self: start;
-  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.16);
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
   overflow: hidden;
+  background: var(--line);
 }
-.mk-mm-doc-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 6px 5px 8px;
-  background: rgba(255, 255, 255, 0.035);
-  cursor: pointer;
-  user-select: none;
-}
-.mk-mm-doc-head:hover {
-  background: rgba(255, 255, 255, 0.06);
-}
-.mk-mm-doc-chev {
-  color: #767c86;
-  font-size: 10px;
-  line-height: 1;
-}
-.mk-mm-doc-title {
+.mk-mm-specs > div { padding: 9px 11px; background: var(--panel); }
+.mk-mm-specs .wide { grid-column: 1 / -1; }
+.mk-mm-specs dt { color: var(--text-3); font-size: 10.5px; }
+.mk-mm-specs dd {
+  margin: 3px 0 0;
   font-size: 12px;
-  font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
-.mk-mm-doc-hint {
-  color: var(--descrip-text, #8a8f98);
-  font-size: 10px;
-  margin-left: 2px;
+.mk-mm-specs dd.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #cfd6e0; }
+
+.mk-mm-fields { display: grid; gap: 2px; }
+.mk-mm-field {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px 7px 10px;
+  border-radius: 8px;
+  transition: background-color 0.14s var(--ease);
 }
-.mk-mm-doc-head .mk-mm-copy {
-  margin-left: auto;
-  width: 22px;
-  height: 22px;
+.mk-mm-field:hover { background: rgba(255, 255, 255, 0.035); }
+.mk-mm-k { color: var(--text-3); font-size: 11.5px; }
+.mk-mm-v { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.mk-mm-v[hidden] { display: none; }
+.mk-mm-val {
+  min-width: 0; flex: 1;
+  font-size: 12.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.mk-mm-doc-body {
-  max-height: 150px;
-  overflow: auto;
-  padding: 8px;
-  color: #cfd3d9;
+.mk-mm-val.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: #d3d9e3; }
+.mk-mm-val.is-empty { color: var(--text-3); }
+
+.mk-mm-mini {
+  width: 24px; height: 24px; flex: none;
+  display: grid; place-items: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s var(--ease), background-color 0.14s var(--ease), color 0.14s var(--ease);
+}
+.mk-mm-field:hover .mk-mm-mini,
+.mk-mm-mini.is-pinned { opacity: 1; }
+.mk-mm-mini:hover { background: rgba(255, 255, 255, 0.09); color: var(--text); }
+.mk-mm-mini.is-copied { opacity: 1; color: #8fe28f; }
+.mk-mm-mini svg { width: 13px; height: 13px; }
+
+.mk-mm-weight {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(122, 162, 255, 0.26);
+  background: rgba(122, 162, 255, 0.12);
+  color: #cfdcff;
+  font-size: 11.5px; font-variant-numeric: tabular-nums;
+}
+
+.mk-mm-chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 26px; cursor: text; }
+.mk-mm-tag {
+  padding: 4px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #ccd3dd;
   font-size: 11px;
-  line-height: 1.55;
+  cursor: pointer;
+  transition: all 0.14s var(--ease);
+}
+.mk-mm-tag:hover { border-color: rgba(122, 162, 255, 0.4); color: #e6edff; }
+.mk-mm-chips .is-empty { font-size: 12px; color: var(--text-3); }
+
+.mk-mm-note {
+  min-height: 74px;
+  padding: 11px 12px;
+  border: 1px dashed var(--line-2);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--text-2);
+  font-size: 12px; line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
   cursor: text;
+  outline: none;
+  transition: border-color 0.14s var(--ease);
 }
-.mk-mm-doc-body.is-empty {
-  color: var(--descrip-text, #8a8f98);
-  cursor: default;
-}
-.mk-mm-doc-body[hidden] {
-  display: none;
-}
-.mk-mm-doc-editor {
-  width: 100%;
-  min-height: 130px;
-  max-height: 260px;
-  border: 0;
-  border-radius: 0;
-  padding: 8px;
-  font: 11px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  resize: vertical;
-}
-.mk-mm-doc-editor[hidden] {
-  display: none;
-}
-.mk-mm-drawer-actions {
+.mk-mm-note:hover { border-color: rgba(122, 162, 255, 0.35); }
+.mk-mm-note:focus { border-color: rgba(122, 162, 255, 0.55); border-style: solid; }
+.mk-mm-note.is-empty { color: var(--text-3); }
+
+.mk-mm-tip { margin-top: 8px; color: var(--text-3); font-size: 11px; line-height: 1.5; }
+
+.mk-mm-dfoot {
   display: grid;
-  gap: 6px;
-}
-.mk-mm-file {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border-top: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.2);
 }
 .mk-mm-input {
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.14));
-  border-radius: 7px;
-  background: rgba(0, 0, 0, 0.2);
-  color: var(--fg-color, #e6e6e6);
-  font: inherit;
-  font-size: 11px;
+  height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font: inherit; font-size: 12px;
   outline: none;
+  transition: all 0.15s var(--ease);
 }
-.mk-mm-input:focus {
-  border-color: rgba(79, 140, 255, 0.6);
+.mk-mm-input::placeholder { color: var(--text-3); }
+.mk-mm-input:focus { border-color: rgba(122, 162, 255, 0.55); box-shadow: 0 0 0 3px rgba(122, 162, 255, 0.1); }
+
+.mk-mm-toast {
+  position: absolute;
+  left: 50%; bottom: 20px;
+  transform: translate(-50%, 8px);
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(14, 17, 22, 0.94);
+  color: var(--text);
+  font-size: 11.5px;
+  opacity: 0;
+  pointer-events: none;
+  transition: all 0.18s var(--ease);
+  z-index: 9;
 }
-.mk-mm-drawer-status {
-  min-height: 16px;
-  color: var(--descrip-text, #8a8f98);
-  font-size: 11px;
-  line-height: 1.4;
-  word-break: break-word;
-}
-.mk-mm-drawer-status.is-error {
-  color: #ff9d9d;
-}
+.mk-mm-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+.mk-mm-toast.is-error { color: #ffb4b4; border-color: rgba(255, 120, 120, 0.36); }
 
 .mk-mm-resize {
   position: absolute;
-  top: 0;
-  right: -3px;
-  width: 9px;
-  height: 100%;
+  top: 0; right: -3px;
+  width: 9px; height: 100%;
   cursor: col-resize;
-  z-index: 3;
+  z-index: 5;
 }
 .mk-mm-resize::after {
   content: "";
   position: absolute;
-  top: 50%;
-  right: 3px;
-  width: 2px;
-  height: 44px;
+  top: 50%; right: 3px;
+  width: 2px; height: 44px;
   margin-top: -22px;
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.16);
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity 0.15s var(--ease);
 }
 .mk-mm-resize:hover::after,
-.mk-mm-panel.is-resizing .mk-mm-resize::after {
-  opacity: 1;
-}
+.mk-mm-panel.is-resizing .mk-mm-resize::after { opacity: 1; }
 `;
   document.head.append(style);
 }
@@ -978,74 +839,67 @@ function sortedChildren(node) {
 function renderTree(container) {
   const tree = buildTree(state.models);
   const frag = document.createDocumentFragment();
-  const head = el("div", "mk-mm-tree-label", "库");
-  frag.append(head);
+  frag.append(el("div", "mk-mm-side-label", "库"));
+  frag.append(renderRow(tree));
 
-  const rows = [];
-  rows.push({ node: tree, depth: 0 });
-  while (rows.length) {
-    const { node, depth } = rows.shift();
-    frag.append(renderTreeRow(node, depth));
-    const expanded = depth === 0 || !state.collapsed.has(node.key);
-    if (expanded) {
-      const children = sortedChildren(node);
-      for (let i = children.length - 1; i >= 0; i -= 1) {
-        rows.unshift({ node: children[i], depth: depth + 1 });
-      }
-    } else {
-      // 折叠时把子树整体跳过
-      continue;
-    }
+  const kids = sortedChildren(tree);
+  if (kids.length) {
+    const box = el("div", "mk-mm-children");
+    renderChildren(box, kids);
+    frag.append(box);
   }
 
   container.replaceChildren(frag);
 }
 
-function renderTreeRow(node, depth) {
-  const children = sortedChildren(node);
-  const expanded = depth === 0 || !state.collapsed.has(node.key);
+function renderChildren(container, nodes) {
+  for (const node of nodes) {
+    const kids = sortedChildren(node);
+    const row = renderRow(node, kids.length > 0);
+    container.append(row);
+
+    if (kids.length) {
+      const collapsed = state.collapsed.has(node.key);
+      row.classList.toggle("is-open", !collapsed);
+      const box = el("div", `mk-mm-children${collapsed ? " is-collapsed" : ""}`);
+      renderChildren(box, kids);
+      container.append(box);
+    }
+  }
+}
+
+function renderRow(node, withCaret = false) {
+  const row = el("button", "mk-mm-row");
+  row.type = "button";
+  row.dataset.key = node.key;
+  row.title = node.path.length ? node.path.join(" / ") : node.label;
+  row.classList.toggle("has-kids", withCaret);
+
   const active =
     node.key === "root"
       ? state.filter === "all" && state.pathSel.length === 0
       : state.filter === node.category && state.pathSel.join("/") === node.path.join("/");
-
-  const row = el("button", "mk-mm-row");
-  row.type = "button";
-  row.style.paddingLeft = `${8 + depth * 14}px`;
   row.classList.toggle("is-active", active);
-  row.title = node.path.length ? node.path.join(" / ") : node.label;
 
-  const chev = el("span", "mk-mm-chev", children.length ? (expanded ? "▾" : "▸") : "");
-  row.append(chev);
+  row.append(el("span", "mk-mm-chev"), el("span", "mk-mm-name", node.label), el("span", "mk-mm-n", String(node.count)));
 
-  row.append(el("span", "mk-mm-row-name", node.label));
-  row.append(el("span", "mk-mm-row-count", String(node.count)));
-
-  row.addEventListener("click", () => {
-    state.filter = node.category;
-    state.pathSel = [...node.path];
-    state.activeId = null;
-    closeDrawer();
-    loadIfNeeded();
-    renderList();
-  });
-
-  const box = el("div", "mk-mm-row-wrap");
-  box.append(row);
-
-  if (children.length) {
-    const toggle = el("span", "mk-mm-chev-btn", expanded ? "▾" : "▸");
-    toggle.addEventListener("click", (event) => {
-      event.stopPropagation();
+  row.addEventListener("click", (event) => {
+    const caretHit = event.target.closest(".mk-mm-chev") && withCaret;
+    if (caretHit) {
       if (state.collapsed.has(node.key)) state.collapsed.delete(node.key);
       else state.collapsed.add(node.key);
       saveCollapsed();
-      renderAll();
-    });
-    chev.replaceWith(toggle);
-  }
+      renderTree(state.panel.querySelector(".mk-mm-side"));
+      return;
+    }
+    state.filter = node.category;
+    state.pathSel = [...node.path];
+    closeDrawer();
+    renderAll();
+  });
 
-  return box;
+  if (node.key === "root") row.style.marginBottom = "2px";
+  return row;
 }
 
 // ── 过滤 / 排序 ────────────────────────────────────────────────────────────
@@ -1073,20 +927,11 @@ function missingCount() {
 
 // ── 卡片 ───────────────────────────────────────────────────────────────────
 
-function hashHue(text) {
-  let hash = 0;
-  for (let i = 0; i < text.length; i += 1) hash = (hash * 31 + text.charCodeAt(i)) % 360;
-  return hash;
-}
-
-function badge(label, tone) {
-  return el("span", `mk-mm-badge${tone ? ` is-${tone}` : ""}`, label);
-}
-
 function renderCard(model) {
-  const card = el("article", "mk-mm-card");
+  const card = el("div", "mk-mm-card");
   card.dataset.id = model.id;
   card.tabIndex = 0;
+  card.setAttribute("role", "button");
   card.title = model.full_path || model.name;
   card.classList.toggle("is-active", state.activeId === model.id);
 
@@ -1098,20 +943,23 @@ function renderCard(model) {
     image.loading = "lazy";
     image.decoding = "async";
     cover.append(image);
+    if (!model.has_info) cover.append(el("span", "mk-mm-badge", "无信息"));
   } else {
     cover.classList.add("is-empty");
-    cover.style.setProperty("--mk-mm-h", String(hashHue(model.id)));
-    cover.append(el("span", "mk-mm-letter", (model.name[0] || "?").toUpperCase()));
+    const icon = el("span");
+    icon.innerHTML = ICON.image;
+    cover.append(icon, el("span", "", "无预览"));
   }
 
-  const badges = el("div", "mk-mm-badges");
-  badges.append(model.has_info ? badge("txt") : badge("无 txt", "warn"));
-  if (!model.has_preview) badges.append(badge("无图", "warn"));
-  cover.append(badges);
-  card.append(cover);
+  const body = el("div", "mk-mm-card-body");
+  body.append(el("div", "mk-mm-card-name", model.name));
+  const meta = el("div", "mk-mm-card-meta");
+  meta.append(document.createTextNode(formatBytes(model.size)));
+  meta.append(el("span", "mk-mm-dot", "·"));
+  meta.append(document.createTextNode(model.model_type_label || model.model_type));
+  body.append(meta);
 
-  card.append(el("div", "mk-mm-card-name", model.name));
-  card.append(el("div", "mk-mm-card-meta", `${formatBytes(model.size)} · ${model.model_type_label || model.model_type}`));
+  card.append(cover, body);
 
   const open = () => openDrawer(model);
   card.addEventListener("click", open);
@@ -1124,174 +972,147 @@ function renderCard(model) {
   return card;
 }
 
-// ── 列表渲染 ───────────────────────────────────────────────────────────────
+// ── 渲染 ───────────────────────────────────────────────────────────────────
 
 function renderList() {
   if (!state.listEl) return;
   const list = visibleModels();
   const frag = document.createDocumentFragment();
 
-  if (state.loading) {
-    frag.append(el("div", "mk-mm-empty", "正在读取模型目录…"));
-  } else if (state.error) {
-    frag.append(el("div", "mk-mm-empty", state.error));
-  } else if (list.length === 0) {
-    frag.append(el("div", "mk-mm-empty", "当前条件下没有模型"));
-  } else {
-    for (const model of list) frag.append(renderCard(model));
-  }
+  if (state.loading) frag.append(el("div", "mk-mm-empty", "正在读取模型目录…"));
+  else if (state.error) frag.append(el("div", "mk-mm-empty", state.error));
+  else if (list.length === 0) frag.append(el("div", "mk-mm-empty", "当前条件下没有模型"));
+  else for (const model of list) frag.append(renderCard(model));
 
   state.listEl.replaceChildren(frag);
-  renderCrumb();
-  renderStatus();
+  renderToolbar(list.length);
 }
 
-function renderCrumb() {
-  if (!state.crumbEl) return;
-  const parts = [];
-  parts.push(state.filter === "all" ? "全部模型" : CATEGORY_LABELS[state.filter] || state.filter);
-  parts.push(...state.pathSel);
-  const text = parts.join(" / ");
-  state.crumbEl.textContent = text;
-  if (state.countEl) state.countEl.textContent = `${visibleModels().length} 个`;
+function renderToolbar(shown) {
+  if (!state.crumbsEl) return;
+  const parts = [state.filter === "all" ? "全部模型" : CATEGORY_LABELS[state.filter] || state.filter, ...state.pathSel];
+  state.crumbsEl.replaceChildren();
+  parts.forEach((part, index) => {
+    if (index > 0) state.crumbsEl.append(el("span", "", "/"));
+    state.crumbsEl.append(document.createTextNode(part));
+  });
+  state.countEl.textContent = String(shown);
 }
 
 function renderStatus() {
-  if (!state.statusEl) return;
+  if (!state.footStatus) return;
   const total = state.models.length;
   const shown = visibleModels().length;
   const missing = missingCount();
-  const busy = [...state.busy.values()].map((item) => item.message).filter(Boolean);
-
   const head = state.missingOnly ? `只看缺失 · ${shown} / ${total} 个` : `共 ${total} 个${shown !== total ? ` · 当前 ${shown} 个` : ""}`;
-  const tail = missing ? ` · 缺信息/缺图 ${missing} 个` : "";
-  state.statusEl.textContent = busy.length ? `${busy[0]}` : `${head}${tail}`;
+  state.footStatus.textContent = missing ? `${head} · 缺信息/缺图 ${missing} 个` : head;
+  state.scannedEl.textContent = state.scannedAt ? `上次扫描 ${formatClock(state.scannedAt)}` : "";
 }
 
-// ── 顶部/底栏交互 ──────────────────────────────────────────────────────────
-
-function setSort(id) {
-  state.sort = id;
-  for (const button of state.sortBar.querySelectorAll("[data-sort]")) {
-    button.classList.toggle("is-on", button.dataset.sort === id);
-  }
-  renderList();
-}
-
-function toggleMissing() {
-  state.missingOnly = !state.missingOnly;
+function renderAll() {
+  if (!state.panel) return;
+  renderTree(state.panel.querySelector(".mk-mm-side"));
+  const totalSize = state.models.reduce((sum, model) => sum + (model.size || 0), 0);
+  state.subEl.textContent = state.models.length
+    ? `${state.models.length} 个模型 · ${formatBytes(totalSize)} · ${state.models.filter((m) => m.has_info).length} 个有信息`
+    : state.loading
+      ? "正在读取…"
+      : "没有找到模型";
   state.missingBtn.classList.toggle("is-on", state.missingOnly);
   renderList();
+  renderStatus();
 }
 
 // ── 详情抽屉 ───────────────────────────────────────────────────────────────
+
+function currentModel() {
+  return state.models.find((model) => model.id === state.activeId) || null;
+}
+
+function currentMeta() {
+  const model = currentModel();
+  const cached = model ? state.infoCache.get(model.id) : null;
+  return cached?.data || { url: "", name: "", trigger_words: [], base_model: "", weight: "", notes: "" };
+}
+
+function fieldMarkup(key, label, tip, withOpen = false) {
+  return `
+    <div class="mk-mm-field">
+      <span class="mk-mm-k">${label}</span>
+      <div class="mk-mm-v">
+        <span class="mk-mm-val${key === "url" ? " mono" : ""}" data-field="${key}"></span>
+        <button class="mk-mm-mini${withOpen ? " is-pinned" : ""}" type="button" data-copy="${key}" title="${tip}">${ICON.copy}</button>
+        ${withOpen ? `<button class="mk-mm-mini is-pinned" type="button" data-open title="在浏览器打开">${ICON.open}</button>` : ""}
+      </div>
+      <input class="mk-mm-input mk-mm-editor" data-editor="${key}" hidden />
+    </div>`;
+}
 
 function ensureDrawer() {
   if (state.drawer?.isConnected) return state.drawer;
 
   const drawer = el("aside", "mk-mm-drawer");
   drawer.innerHTML = `
-    <header class="mk-mm-drawer-head">
-      <div class="mk-mm-drawer-title"></div>
-      <button class="mk-mm-icon-btn mk-mm-drawer-close" type="button" title="关闭详情">✕</button>
+    <header class="mk-mm-dhead">
+      <div>
+        <h2 class="mk-mm-title"></h2>
+        <p class="mk-mm-sub"></p>
+      </div>
+      <button class="mk-mm-icon-btn mk-mm-dclose" type="button" title="关闭">${ICON.close}</button>
     </header>
-    <div class="mk-mm-drawer-body">
+
+    <div class="mk-mm-dbody">
       <div class="mk-mm-hero">
-        <label class="mk-mm-hero-replace" title="替换预览图">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="9.5" r="1.6"/><path d="M4.5 17l4.8-5 3.4 3.6 3-3.4L19.5 17"/></svg>
+        <label class="mk-mm-ghost" title="替换预览图">
+          ${ICON.image}
           <span>替换图片</span>
           <input class="mk-mm-file" type="file" accept="image/png,image/jpeg,image/webp" />
         </label>
       </div>
-      <dl class="mk-mm-kv">
-        <dt>路径</dt><dd data-kv="path"></dd>
-        <dt>大小</dt><dd data-kv="size"></dd>
-        <dt>类型</dt><dd data-kv="type"></dd>
-        <dt>修改</dt><dd data-kv="time"></dd>
-      </dl>
-      <div class="mk-mm-fields">
-        <div class="mk-mm-field">
-          <span class="mk-mm-field-label">网页地址</span>
-          <div class="mk-mm-field-view">
-            <span class="mk-mm-field-value" data-field="url"></span>
-            <button class="mk-mm-copy" type="button" data-copy="url" title="复制地址">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
-            </button>
-            <button class="mk-mm-open-url" type="button" title="在浏览器打开">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M10 14 20 4"/><path d="M20 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4"/></svg>
-            </button>
-          </div>
-          <input class="mk-mm-input mk-mm-field-editor" data-editor="url" hidden />
-        </div>
-        <div class="mk-mm-field">
-          <span class="mk-mm-field-label">名称</span>
-          <div class="mk-mm-field-view">
-            <span class="mk-mm-field-value" data-field="name"></span>
-            <button class="mk-mm-copy" type="button" data-copy="name" title="复制名称">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
-            </button>
-          </div>
-          <input class="mk-mm-input mk-mm-field-editor" data-editor="name" hidden />
-        </div>
-        <div class="mk-mm-field">
-          <span class="mk-mm-field-label">基础模型</span>
-          <div class="mk-mm-field-view">
-            <span class="mk-mm-field-value" data-field="base_model"></span>
-            <button class="mk-mm-copy" type="button" data-copy="base_model" title="复制基础模型">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
-            </button>
-          </div>
-          <input class="mk-mm-input mk-mm-field-editor" data-editor="base_model" hidden />
-        </div>
-        <div class="mk-mm-field">
-          <span class="mk-mm-field-label">模型权重</span>
-          <div class="mk-mm-field-view">
-            <span class="mk-mm-field-value" data-field="weight"></span>
-            <button class="mk-mm-copy" type="button" data-copy="weight" title="复制模型权重">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
-            </button>
-          </div>
-          <input class="mk-mm-input mk-mm-field-editor" data-editor="weight" hidden />
-        </div>
-        <div class="mk-mm-field">
-          <span class="mk-mm-field-label">触发词</span>
-          <div class="mk-mm-field-view">
-            <span class="mk-mm-field-value" data-field="trigger_words"></span>
-            <button class="mk-mm-copy" type="button" data-copy="trigger_words" title="复制触发词">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
-            </button>
-          </div>
-          <input class="mk-mm-input mk-mm-field-editor" data-editor="trigger_words" hidden />
-        </div>
-        <div class="mk-mm-info-note"></div>
-      </div>
-      <div class="mk-mm-docs">
-        <section class="mk-mm-doc" data-doc="notes">
-          <div class="mk-mm-doc-head" role="button" tabindex="0" aria-expanded="false">
-            <span class="mk-mm-doc-chev">▸</span>
-            <span class="mk-mm-doc-title">备注</span>
-            <span class="mk-mm-doc-hint"></span>
-            <button class="mk-mm-copy" type="button" data-copy-doc="notes" title="复制备注">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
-            </button>
-          </div>
-          <div class="mk-mm-doc-body" hidden></div>
-          <textarea class="mk-mm-input mk-mm-doc-editor" hidden></textarea>
-        </section>
-      </div>
-      <div class="mk-mm-drawer-actions">
-        <input class="mk-mm-input mk-mm-civitai-input" type="text" spellcheck="false" placeholder="Civitai URL / ID（可选，hash 查不到时填）" />
-        <button class="mk-mm-btn is-primary mk-mm-civitai" type="button">从 C 站下载信息</button>
-      </div>
-          <div class="mk-mm-drawer-status" aria-live="polite"></div>
-    </div>
-  `;
 
-  drawer.querySelector(".mk-mm-drawer-close").addEventListener("click", closeDrawer);
+      <section class="mk-mm-block">
+        <h3>规格</h3>
+        <dl class="mk-mm-specs">
+          <div class="wide"><dt>路径</dt><dd class="mono" data-spec="path"></dd></div>
+          <div><dt>大小</dt><dd data-spec="size"></dd></div>
+          <div><dt>类型</dt><dd data-spec="type"></dd></div>
+          <div><dt>修改</dt><dd data-spec="time"></dd></div>
+          <div><dt>分类</dt><dd data-spec="cat"></dd></div>
+        </dl>
+      </section>
+
+      <section class="mk-mm-block">
+        <h3>信息</h3>
+        <div class="mk-mm-fields">
+          ${fieldMarkup("url", "网页地址", "复制地址", true)}
+          ${fieldMarkup("name", "名称", "复制名称")}
+          ${fieldMarkup("base_model", "基础模型", "复制基础模型")}
+          ${fieldMarkup("weight", "模型权重", "复制模型权重")}
+        </div>
+        <div class="mk-mm-tip" hidden></div>
+      </section>
+
+      <section class="mk-mm-block">
+        <h3>触发词</h3>
+        <div class="mk-mm-chips"></div>
+      </section>
+
+      <section class="mk-mm-block">
+        <h3>备注</h3>
+        <div class="mk-mm-note is-empty" tabindex="0"></div>
+      </section>
+    </div>
+
+    <footer class="mk-mm-dfoot">
+      <input class="mk-mm-input mk-mm-civitai-input" type="text" spellcheck="false" placeholder="Civitai URL / ID（可选，hash 查不到时填）" />
+      <button class="mk-mm-btn primary mk-mm-civitai" type="button">${ICON.download}下载</button>
+    </footer>
+  `;
 
   (state.panel.querySelector(".mk-mm-body") || state.panel).append(drawer);
   state.drawer = drawer;
 
+  drawer.querySelector(".mk-mm-dclose").addEventListener("click", closeDrawer);
   drawer.querySelector(".mk-mm-civitai").addEventListener("click", () => downloadCivitai());
   drawer.querySelector(".mk-mm-file").addEventListener("change", (event) => {
     const file = event.target.files?.[0];
@@ -1299,62 +1120,22 @@ function ensureDrawer() {
     if (file) uploadPreview(file);
   });
 
-  drawer.querySelector(".mk-mm-open-url").addEventListener("click", () => {
-    const value = metaValue("url");
-    if (!value) return;
-    const url = /^https?:\/\//i.test(value) ? value : `https://${value}`;
-    window.open(url, "_blank", "noopener");
-  });
-
-  for (const button of drawer.querySelectorAll(".mk-mm-copy[data-copy]")) {
+  for (const button of drawer.querySelectorAll(".mk-mm-mini[data-copy]")) {
     button.addEventListener("click", () => copyField(button.dataset.copy, button));
   }
+  drawer.querySelector(".mk-mm-mini[data-open]")?.addEventListener("click", () => {
+    const value = metaValue("url");
+    if (!value) return;
+    window.open(/^https?:\/\//i.test(value) ? value : `https://${value}`, "_blank", "noopener");
+  });
 
-  for (const button of drawer.querySelectorAll("[data-copy-doc]")) {
-    button.addEventListener("click", () => copyDoc(button.dataset.copyDoc, button));
-  }
-
-  // 使用提示 / 作者说明：点头部展开折叠，双击正文进入编辑，失焦保存、Esc 取消
-  for (const doc of drawer.querySelectorAll(".mk-mm-doc")) {
-    const key = doc.dataset.doc;
-    const head = doc.querySelector(".mk-mm-doc-head");
-    const body = doc.querySelector(".mk-mm-doc-body");
-    const editor = doc.querySelector(".mk-mm-doc-editor");
-
-    head.addEventListener("click", (event) => {
-      if (event.target.closest("button")) return;
-      toggleDoc(key);
-    });
-    head.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      toggleDoc(key);
-    });
-
-    body.addEventListener("dblclick", (event) => {
-      if (event.target.closest("button")) return;
-      event.preventDefault();
-      beginDocEdit(key);
-    });
-    editor.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        cancelDocEdit(key);
-      }
-    });
-    editor.addEventListener("blur", () => {
-      if (!editor.hidden) commitDoc(key, editor.value);
-    });
-  }
-
-  // 字段平时是只读文本，双击才变输入框：回车 / 失焦保存，Esc 取消
   for (const field of drawer.querySelectorAll(".mk-mm-field")) {
-    const view = field.querySelector(".mk-mm-field-view");
-    const editor = field.querySelector(".mk-mm-field-editor");
+    const view = field.querySelector(".mk-mm-v");
+    const editor = field.querySelector(".mk-mm-editor");
     const key = editor.dataset.editor;
 
     view.addEventListener("dblclick", (event) => {
-      if (event.target.closest("button")) return; // 别把复制/打开按钮的连击也算进来
+      if (event.target.closest("button")) return;
       event.preventDefault();
       beginEdit(key);
     });
@@ -1372,47 +1153,13 @@ function ensureDrawer() {
     });
   }
 
+  bindChipsEditing(drawer.querySelector(".mk-mm-chips"));
+  bindNoteEditing(drawer.querySelector(".mk-mm-note"));
+
   return drawer;
 }
 
-function currentModel() {
-  return state.models.find((model) => model.id === state.activeId) || null;
-}
-
-function setDrawerBusy(kind, message) {
-  const model = currentModel();
-  if (!model) return;
-  if (kind) state.busy.set(model.id, { kind, message });
-  else state.busy.delete(model.id);
-  renderDrawerStatus();
-  renderStatus();
-}
-
-function renderDrawerStatus() {
-  if (!state.drawer) return;
-  const model = currentModel();
-  const statusEl = state.drawer.querySelector(".mk-mm-drawer-status");
-  const busy = model ? state.busy.get(model.id) : null;
-  statusEl.textContent = busy?.message || "";
-  statusEl.classList.toggle("is-error", !!busy?.error);
-
-  for (const selector of [
-    ".mk-mm-civitai",
-    ".mk-mm-civitai-input",
-    ".mk-mm-hero-replace",
-    ".mk-mm-open-url",
-    ".mk-mm-field-editor",
-    ".mk-mm-doc-editor",
-    ".mk-mm-copy",
-  ]) {
-    for (const node of state.drawer.querySelectorAll(selector)) {
-      node.toggleAttribute("disabled", !!busy);
-    }
-  }
-  const fileInput = state.drawer.querySelector(".mk-mm-file");
-  if (fileInput) fileInput.disabled = !!busy;
-  state.drawer.querySelector(".mk-mm-hero-replace")?.classList.toggle("is-disabled", !!busy);
-}
+// ── 抽屉填充 ───────────────────────────────────────────────────────────────
 
 function setFieldValue(key, text) {
   const node = state.drawer?.querySelector(`[data-field="${key}"]`);
@@ -1421,115 +1168,123 @@ function setFieldValue(key, text) {
   node.classList.toggle("is-empty", !text);
 }
 
-function fillInfoFields(data) {
-  setFieldValue("url", data?.url || "");
-  setFieldValue("name", data?.name || "");
-  setFieldValue("trigger_words", (data?.trigger_words || []).join(", "));
-  setFieldValue("base_model", data?.base_model || "");
-  setFieldValue("weight", data?.weight || "");
-  fillDocs(data);
-
-  for (const editor of state.drawer?.querySelectorAll(".mk-mm-field-editor") || []) {
-    if (editor.hidden) continue;
-    editor.hidden = true;
-    const view = editor.closest(".mk-mm-field")?.querySelector(".mk-mm-field-view");
-    if (view) view.hidden = false;
+function setWeight(value) {
+  const node = state.drawer?.querySelector('[data-field="weight"]');
+  if (!node) return;
+  node.replaceChildren();
+  node.classList.toggle("is-empty", !value);
+  if (value) {
+    node.append(el("span", "mk-mm-weight", /^strength/i.test(value) ? value : `Strength ${value}`));
+  } else {
+    node.textContent = "未填写";
   }
 }
 
-const DOC_EMPTY = {
-  notes: "还没有备注，双击写一点",
-};
-
-function fillDocs(data) {
-  for (const doc of state.drawer?.querySelectorAll(".mk-mm-doc") || []) {
-    const key = doc.dataset.doc;
-    const body = doc.querySelector(".mk-mm-doc-body");
-    const editor = doc.querySelector(".mk-mm-doc-editor");
-    const hint = doc.querySelector(".mk-mm-doc-hint");
-    const text = String(data?.[key] || "").trim();
-
-    body.textContent = text || DOC_EMPTY[key] || "暂无";
-    body.classList.toggle("is-empty", !text);
-    body.dataset.raw = text;
-    if (hint) hint.textContent = text ? `${text.length} 字` : "空";
-
-    if (editor && !editor.hidden) {
-      editor.hidden = true;
-      body.hidden = !doc.classList.contains("is-open");
-    }
+function fillChips(words) {
+  const box = state.drawer?.querySelector(".mk-mm-chips");
+  if (!box) return;
+  box.replaceChildren();
+  if (!words.length) {
+    box.append(el("span", "is-empty", "没有触发词，双击填写"));
+    return;
+  }
+  for (const word of words) {
+    const tag = el("span", "mk-mm-tag", word);
+    tag.title = "点击复制";
+    tag.addEventListener("click", async (event) => {
+      const text = event.currentTarget.textContent;
+      const ok = await copyText(text);
+      if (ok) notify(`已复制：${text}`);
+    });
+    box.append(tag);
   }
 }
 
-function toggleDoc(key) {
-  const parts = docParts(key);
-  if (!parts) return;
-  const open = !parts.doc.classList.contains("is-open");
-  parts.doc.classList.toggle("is-open", open);
-  parts.body.hidden = !open;
-  parts.doc.querySelector(".mk-mm-doc-chev").textContent = open ? "▾" : "▸";
-  parts.doc.querySelector(".mk-mm-doc-head")?.setAttribute("aria-expanded", String(open));
+function fillNote(text) {
+  const note = state.drawer?.querySelector(".mk-mm-note");
+  if (!note) return;
+  note.textContent = text || "双击写备注，保存后自动存到模型信息里";
+  note.classList.toggle("is-empty", !text);
+  note.dataset.raw = text || "";
 }
 
-function docParts(key) {
-  const doc = state.drawer?.querySelector(`.mk-mm-doc[data-doc="${key}"]`);
-  if (!doc) return null;
-  return {
-    doc,
-    body: doc.querySelector(".mk-mm-doc-body"),
-    editor: doc.querySelector(".mk-mm-doc-editor"),
-  };
+function renderHero(model, stamp = 0) {
+  const hero = state.drawer?.querySelector(".mk-mm-hero");
+  if (!hero) return;
+  hero.querySelector("img")?.remove();
+  hero.querySelector(".mk-mm-hero-empty")?.remove();
+  hero.classList.toggle("is-empty", !model.has_preview);
+
+  if (model.has_preview) {
+    const image = document.createElement("img");
+    image.src = fullUrl(model, stamp);
+    image.alt = model.name;
+    hero.prepend(image);
+  } else {
+    const empty = el("div", "mk-mm-hero-empty");
+    empty.innerHTML = `${ICON.image}<span>无预览</span>`;
+    hero.prepend(empty);
+  }
 }
 
-function beginDocEdit(key) {
-  const model = currentModel();
-  if (model && state.busy.get(model.id)) return;
-  const parts = docParts(key);
-  if (!parts) return;
+function fillDrawer(model) {
+  const drawer = state.drawer;
+  const cached = state.infoCache.get(model.id);
+  const meta = cached?.data || null;
 
-  if (!parts.doc.classList.contains("is-open")) toggleDoc(key);
-  parts.editor.value = parts.body.dataset.raw || "";
-  parts.editor.hidden = false;
-  parts.body.hidden = true;
-  parts.editor.focus();
+  drawer.querySelector(".mk-mm-title").textContent = model.name;
+  drawer.querySelector(".mk-mm-sub").textContent = `${model.model_type_label || model.model_type} · ${formatBytes(model.size)}`;
+
+  drawer.querySelector('[data-spec="path"]').textContent = model.relative_path || model.full_path || model.file;
+  drawer.querySelector('[data-spec="size"]').textContent = formatBytes(model.size);
+  drawer.querySelector('[data-spec="type"]').textContent = model.model_type_label || model.model_type;
+  drawer.querySelector('[data-spec="time"]').textContent = formatTime(model.modified);
+  drawer.querySelector('[data-spec="cat"]').textContent = CATEGORY_LABELS[model.category] || model.category;
+
+  setFieldValue("url", meta?.url || "");
+  setFieldValue("name", meta?.name || "");
+  setFieldValue("base_model", meta?.base_model || "");
+  setWeight(meta?.weight || "");
+  fillChips(meta?.trigger_words || []);
+  fillNote(meta?.notes || "");
+
+  const tip = drawer.querySelector(".mk-mm-tip");
+  if (cached?.kind === "txt") {
+    tip.textContent = "信息读自模型旁的旧 .txt，保存后会转成结构化字段";
+    tip.hidden = false;
+  } else {
+    tip.textContent = "";
+    tip.hidden = true;
+  }
+
+  renderHero(model);
+  renderDrawerState();
 }
 
-function cancelDocEdit(key) {
-  const parts = docParts(key);
-  if (!parts) return;
-  parts.editor.hidden = true;
-  parts.body.hidden = !parts.doc.classList.contains("is-open");
+function openDrawer(model) {
+  state.activeId = model.id;
+  ensureDrawer();
+  state.panel.classList.add("is-detail");
+
+  for (const card of state.listEl?.querySelectorAll(".mk-mm-card") || []) {
+    card.classList.toggle("is-active", card.dataset.id === model.id);
+  }
+
+  fillDrawer(model);
+
+  const cached = state.infoCache.get(model.id);
+  if (model.has_info && !cached) loadInfo(model);
 }
 
-async function commitDoc(key, value) {
-  const parts = docParts(key);
-  if (!parts) return;
-
-  const text = String(value || "").trim();
-  const previous = String(currentMeta()[key] || "").trim();
-
-  parts.editor.hidden = true;
-  parts.body.hidden = !parts.doc.classList.contains("is-open");
-  if (text === previous) return;
-
-  await persistMeta({ [key]: text });
+function closeDrawer() {
+  state.activeId = null;
+  state.panel?.classList.remove("is-detail");
+  for (const card of state.listEl?.querySelectorAll(".mk-mm-card.is-active") || []) {
+    card.classList.remove("is-active");
+  }
 }
 
-async function copyDoc(key, button) {
-  const parts = docParts(key);
-  const text = parts?.body.dataset.raw || "";
-  if (!text) return;
-  const ok = await copyText(text);
-  if (!ok) return;
-  button.classList.add("is-copied");
-  setTimeout(() => button.classList.remove("is-copied"), 900);
-}
-
-function currentMeta() {
-  const model = currentModel();
-  const cached = model ? state.infoCache.get(model.id) : null;
-  return cached?.data || { url: "", name: "", trigger_words: [] };
-}
+// ── 字段编辑 ───────────────────────────────────────────────────────────────
 
 function metaValue(key) {
   const meta = currentMeta();
@@ -1541,7 +1296,7 @@ function fieldParts(key) {
   const editor = state.drawer?.querySelector(`[data-editor="${key}"]`);
   if (!editor) return null;
   const field = editor.closest(".mk-mm-field");
-  return { editor, view: field?.querySelector(".mk-mm-field-view") };
+  return { editor, view: field?.querySelector(".mk-mm-v") };
 }
 
 function beginEdit(key) {
@@ -1569,33 +1324,118 @@ async function commitField(key, raw) {
   const parts = fieldParts(key);
   if (!model || !parts) return;
 
-  const value = (raw || "").trim();
-  const previous = metaValue(key);
+  const value = String(raw || "").trim();
+  const previous = String(currentMeta()[key] || "").trim();
+
   parts.editor.hidden = true;
   if (parts.view) parts.view.hidden = false;
   if (value === previous) return;
 
-  if (key === "trigger_words") {
+  if (key === "weight") setWeight(value);
+  else setFieldValue(key, value);
+
+  await persistMeta({ [key]: value });
+}
+
+function bindChipsEditing(box) {
+  if (!box) return;
+  let editor = null;
+
+  box.addEventListener("dblclick", (event) => {
+    if (event.target.closest(".mk-mm-tag")) return;
+    startEdit();
+  });
+
+  function startEdit() {
+    if (editor) return;
+    const model = currentModel();
+    if (model && state.busy.get(model.id)) return;
+
+    editor = document.createElement("input");
+    editor.className = "mk-mm-input";
+    editor.style.width = "100%";
+    editor.style.height = "28px";
+    editor.value = (currentMeta().trigger_words || []).join(", ");
+    box.replaceChildren(editor);
+    editor.focus();
+    editor.select();
+
+    editor.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        editor.value = (currentMeta().trigger_words || []).join(", ");
+        stopEdit();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        commit();
+      }
+    });
+    editor.addEventListener("blur", commit);
+  }
+
+  function stopEdit() {
+    fillChips(currentMeta().trigger_words || []);
+    editor = null;
+  }
+
+  async function commit() {
+    const value = editor?.value || "";
     const words = value
       .split(/[,，\n]/)
       .map((word) => word.trim())
       .filter(Boolean);
-    setFieldValue(key, words.join(", "));
+    const previous = (currentMeta().trigger_words || []).join("\u0000");
+    stopEdit();
+    if (words.join("\u0000") === previous) return;
+    fillChips(words);
     await persistMeta({ trigger_words: words });
-  } else {
-    setFieldValue(key, value);
-    await persistMeta({ [key]: value });
   }
+}
+
+function bindNoteEditing(note) {
+  if (!note) return;
+
+  note.addEventListener("dblclick", () => {
+    const model = currentModel();
+    if (model && state.busy.get(model.id)) return;
+    if (note.dataset.editing === "1") return;
+
+    note.dataset.editing = "1";
+    note.contentEditable = "true";
+    if (note.classList.contains("is-empty")) note.textContent = "";
+    note.classList.remove("is-empty");
+    note.focus();
+  });
+
+  note.addEventListener("blur", async () => {
+    if (note.dataset.editing !== "1") return;
+    note.dataset.editing = "0";
+    note.contentEditable = "false";
+
+    const text = note.textContent.trim();
+    const previous = String(currentMeta().notes || "").trim();
+    if (text === previous) {
+      fillNote(text);
+      return;
+    }
+    await persistMeta({ notes: text });
+  });
+
+  note.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    note.dataset.editing = "0";
+    note.contentEditable = "false";
+    fillNote(currentMeta().notes || "");
+  });
 }
 
 async function persistMeta(patch) {
   const model = currentModel();
   if (!model) return;
 
-  const base = currentMeta();
-  const data = { ...base, ...patch };
-
-  setDrawerBusy("save", "正在保存…");
+  const data = { ...currentMeta(), ...patch };
+  setBusy("save", "正在保存…");
   try {
     const response = await api.fetchApi(model.save_info_url, {
       method: "POST",
@@ -1610,20 +1450,177 @@ async function persistMeta(patch) {
     state.infoCache.set(model.id, { loading: false, kind: payload.kind || "json", data: saved, error: false });
     model.has_info = true;
     if (payload.info_url) model.info_url = payload.info_url;
-    fillInfoFields(saved);
-    refreshBadge(model);
 
-    const note = state.drawer.querySelector(".mk-mm-info-note");
-    if (note) note.textContent = "";
-    setDrawerBusy("save", "已保存");
-    setTimeout(() => setDrawerBusy(null), 1500);
+    fillDrawer(model);
+    refreshCardBadge(model);
+    notify("已保存");
   } catch (error) {
-    fillInfoFields(currentMeta()); // 回滚显示
-    setDrawerBusy("save", `保存失败：${error.message}`);
-    const entry = state.busy.get(model.id);
-    if (entry) entry.error = true;
-    renderDrawerStatus();
+    fillDrawer(model);
+    notify(`保存失败：${error.message}`, true);
+  } finally {
+    setBusy(null);
   }
+}
+
+// ── 数据操作 ───────────────────────────────────────────────────────────────
+
+function setBusy(kind, message) {
+  const model = currentModel();
+  if (!model) return;
+  if (kind) state.busy.set(model.id, { kind, message });
+  else state.busy.delete(model.id);
+  renderDrawerState();
+}
+
+function renderDrawerState() {
+  if (!state.drawer) return;
+  const model = currentModel();
+  const busy = model ? state.busy.get(model.id) : null;
+
+  for (const selector of [".mk-mm-civitai", ".mk-mm-civitai-input", ".mk-mm-ghost", ".mk-mm-editor", ".mk-mm-mini"]) {
+    for (const node of state.drawer.querySelectorAll(selector)) {
+      node.toggleAttribute("disabled", !!busy);
+    }
+  }
+  const file = state.drawer.querySelector(".mk-mm-file");
+  if (file) file.disabled = !!busy;
+  const ghost = state.drawer.querySelector(".mk-mm-ghost");
+  if (ghost) ghost.style.opacity = busy ? "0.5" : "";
+}
+
+let toastTimer = 0;
+function notify(text, isError = false) {
+  const toast = state.panel?.querySelector(".mk-mm-toast");
+  if (!toast) return;
+  toast.textContent = text;
+  toast.classList.toggle("is-error", isError);
+  toast.classList.add("is-on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("is-on"), isError ? 3800 : 1600);
+}
+
+async function loadInfo(model) {
+  if (!model.info_url) return;
+  const existing = state.infoCache.get(model.id);
+  const editing = !!state.drawer?.querySelector(".mk-mm-editor:not([hidden])");
+  state.infoCache.set(model.id, { loading: true, kind: existing?.kind, data: existing?.data || null });
+
+  try {
+    const response = await api.fetchApi(model.info_url, { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    const entry = { loading: false, kind: payload.kind || "json", data: payload.data || null, error: false };
+    state.infoCache.set(model.id, entry);
+    if (state.activeId === model.id && !editing) fillDrawer(model);
+  } catch (error) {
+    state.infoCache.set(model.id, { loading: false, kind: null, data: null, error: true });
+    console.error("[MKTheme] 读取模型信息失败", error);
+  }
+}
+
+async function downloadCivitai() {
+  const model = currentModel();
+  if (!model || state.busy.get(model.id)) return;
+
+  const input = state.drawer.querySelector(".mk-mm-civitai-input");
+  setBusy("civitai", "civitai");
+  notify("正在计算 hash 并请求 C 站…（大模型需要几分钟）");
+
+  try {
+    const response = await api.fetchApi(model.civitai_url, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model_url_or_id: input.value || "" }),
+    });
+    const payload = await readPayload(response);
+    if (!response.ok) throw new Error(payload.message || `HTTP ${response.status}`);
+
+    state.infoCache.set(model.id, { loading: false, kind: payload.kind || "json", data: payload.data || null, error: false });
+    model.has_info = true;
+    if (payload.info_url) model.info_url = payload.info_url;
+    if (payload.preview_url) {
+      model.preview_url = payload.preview_url;
+      model.has_preview = true;
+    }
+
+    fillDrawer(model);
+    refreshCardBadge(model);
+    refreshCardCover(model);
+
+    const saved = [payload.saved_info, payload.saved_image].filter(Boolean).join(" · ");
+    const extra = payload.image_error ? `（图片失败：${payload.image_error}）` : "";
+    notify(`已保存：${saved || "信息"}${extra}`, !!payload.image_error);
+  } catch (error) {
+    notify(`下载失败：${error.message}`, true);
+  } finally {
+    setBusy(null);
+  }
+}
+
+async function uploadPreview(file) {
+  const model = currentModel();
+  if (!model || state.busy.get(model.id)) return;
+
+  setBusy("upload", "upload");
+  notify("正在替换预览图…");
+  try {
+    const form = new FormData();
+    form.append("image", file, file.name);
+    const response = await api.fetchApi(model.upload_preview_url, { method: "POST", cache: "no-store", body: form });
+    const payload = await readPayload(response);
+    if (!response.ok) throw new Error(payload.message || `HTTP ${response.status}`);
+
+    if (payload.preview_url) model.preview_url = payload.preview_url;
+    model.has_preview = true;
+    renderHero(model, Date.now());
+    refreshCardCover(model);
+    refreshCardBadge(model);
+    notify(`已替换：${payload.saved_image || "预览图"}`);
+  } catch (error) {
+    notify(`替换失败：${error.message}`, true);
+  } finally {
+    setBusy(null);
+  }
+}
+
+async function readPayload(response) {
+  const raw = await response.text();
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") return parsed;
+  } catch {
+    // 后端报错时可能是纯文本
+  }
+  return { message: raw.slice(0, 200) };
+}
+
+function refreshCardBadge(model) {
+  const card = state.listEl?.querySelector(`.mk-mm-card[data-id="${model.id}"]`);
+  const cover = card?.querySelector(".mk-mm-cover");
+  if (!cover) return;
+  cover.querySelector(".mk-mm-badge")?.remove();
+  if (model.has_preview && !model.has_info) cover.append(el("span", "mk-mm-badge", "无信息"));
+}
+
+function refreshCardCover(model) {
+  const card = state.listEl?.querySelector(`.mk-mm-card[data-id="${model.id}"]`);
+  const cover = card?.querySelector(".mk-mm-cover");
+  if (!cover || !model.has_preview) return;
+
+  cover.classList.remove("is-empty");
+  for (const node of [...cover.children]) {
+    if (!node.classList.contains("mk-mm-badge")) node.remove();
+  }
+  let image = cover.querySelector("img");
+  if (!image) {
+    image = document.createElement("img");
+    image.alt = model.name;
+    image.loading = "lazy";
+    cover.prepend(image);
+  }
+  image.src = thumbUrl(model);
 }
 
 async function copyText(text) {
@@ -1653,216 +1650,8 @@ async function copyField(key, button) {
   const ok = await copyText(text);
   if (!ok) return;
   button.classList.add("is-copied");
+  notify("已复制");
   setTimeout(() => button.classList.remove("is-copied"), 900);
-}
-
-function describeInfoSource(model, cached) {
-  if (cached?.kind === "txt") return "读到的是模型旁的旧 .txt，保存后转成结构化信息";
-  if (cached?.loading) return "读取中…";
-  if (!model.has_info) return "还没有信息，可以手动填，或点「从 C 站下载信息」";
-  return "";
-}
-
-function openDrawer(model) {
-  state.activeId = model.id;
-  const drawer = ensureDrawer();
-  state.panel.classList.add("is-detail");
-
-  drawer.querySelector(".mk-mm-drawer-title").textContent = model.name;
-  drawer.querySelector('[data-kv="path"]').textContent = model.relative_path || model.full_path || model.file;
-  drawer.querySelector('[data-kv="size"]').textContent = formatBytes(model.size);
-  drawer.querySelector('[data-kv="type"]').textContent = `${model.model_type_label || model.model_type} · ${CATEGORY_LABELS[model.category] || model.category}`;
-  drawer.querySelector('[data-kv="time"]').textContent = formatTime(model.modified);
-
-  renderHero(model);
-  renderDrawerStatus();
-
-  const cached = state.infoCache.get(model.id);
-  fillInfoFields(cached?.data);
-  const note = drawer.querySelector(".mk-mm-info-note");
-  if (note) note.textContent = describeInfoSource(model, cached);
-
-  // 高亮当前卡片
-  for (const card of state.listEl?.querySelectorAll(".mk-mm-card") || []) {
-    card.classList.toggle("is-active", card.dataset.id === model.id);
-  }
-
-  if (model.has_info && !cached) loadInfo(model);
-}
-
-function renderHero(model, stamp = 0) {
-  const hero = state.drawer?.querySelector(".mk-mm-hero");
-  if (!hero) return;
-  // 只换图，保留右上角的「替换图片」按钮
-  hero.querySelector("img")?.remove();
-  hero.querySelector(".mk-mm-letter")?.remove();
-  hero.classList.toggle("is-empty", !model.has_preview);
-
-  if (model.has_preview) {
-    const image = document.createElement("img");
-    image.src = fullUrl(model, stamp);
-    image.alt = model.name;
-    hero.prepend(image);
-  } else {
-    hero.style.setProperty("--mk-mm-h", String(hashHue(model.id)));
-    hero.prepend(el("span", "mk-mm-letter", (model.name[0] || "?").toUpperCase()));
-  }
-}
-
-function closeDrawer() {
-  state.activeId = null;
-  state.panel?.classList.remove("is-detail");
-  for (const card of state.listEl?.querySelectorAll(".mk-mm-card.is-active") || []) {
-    card.classList.remove("is-active");
-  }
-}
-
-// ── 详情操作 ───────────────────────────────────────────────────────────────
-
-async function loadInfo(model) {
-  if (!model.info_url) return;
-  const existing = state.infoCache.get(model.id);
-  // 用户正在编辑某个字段时不去覆盖
-  const editing = !!state.drawer?.querySelector(".mk-mm-field-editor:not([hidden])");
-  state.infoCache.set(model.id, { loading: true, kind: existing?.kind, data: existing?.data || null });
-
-  try {
-    const response = await api.fetchApi(model.info_url, { cache: "no-store" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const payload = await response.json();
-    const entry = {
-      loading: false,
-      kind: payload.kind || "json",
-      data: payload.data || null,
-      error: false,
-    };
-    state.infoCache.set(model.id, entry);
-
-    if (state.activeId === model.id && !editing) {
-      fillInfoFields(entry.data);
-      const note = state.drawer.querySelector(".mk-mm-info-note");
-      if (note) note.textContent = describeInfoSource(model, entry);
-    }
-  } catch (error) {
-    state.infoCache.set(model.id, { loading: false, kind: null, data: null, error: true });
-    console.error("[MKTheme] 读取模型信息失败", error);
-  }
-}
-
-async function downloadCivitai() {
-  const model = currentModel();
-  if (!model || state.busy.get(model.id)) return;
-
-  const input = state.drawer.querySelector(".mk-mm-civitai-input");
-  setDrawerBusy("civitai", "正在计算 hash 并请求 C 站…（大模型需要几分钟）");
-
-  try {
-    const response = await api.fetchApi(model.civitai_url, {
-      method: "POST",
-      cache: "no-store",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model_url_or_id: input.value || "" }),
-    });
-    const payload = await readPayload(response);
-    if (!response.ok) throw new Error(payload.message || `HTTP ${response.status}`);
-
-    const data = payload.data || null;
-    state.infoCache.set(model.id, {
-      loading: false,
-      kind: payload.kind || "json",
-      data,
-      error: false,
-    });
-    fillInfoFields(data);
-    const note = state.drawer.querySelector(".mk-mm-info-note");
-    if (note) note.textContent = "";
-
-    model.has_info = true;
-    if (payload.info_url) model.info_url = payload.info_url;
-    if (payload.preview_url) {
-      model.preview_url = payload.preview_url;
-      model.has_preview = true;
-      renderHero(model, Date.now());
-      refreshCardCover(model);
-    }
-    refreshBadge(model);
-
-    const saved = [payload.saved_info, payload.saved_image].filter(Boolean).join(" · ");
-    const extra = payload.image_error ? `（图片失败：${payload.image_error}）` : "";
-    setDrawerBusy("civitai", `已保存：${saved || "信息"}${extra}`);
-    setTimeout(() => setDrawerBusy(null), 2600);
-  } catch (error) {
-    setDrawerBusy("civitai", `下载失败：${error.message}`);
-    state.busy.get(model.id).error = true;
-    renderDrawerStatus();
-  }
-}
-
-async function uploadPreview(file) {
-  const model = currentModel();
-  if (!model || state.busy.get(model.id)) return;
-
-  setDrawerBusy("upload", "正在替换预览图…");
-  try {
-    const form = new FormData();
-    form.append("image", file, file.name);
-    const response = await api.fetchApi(model.upload_preview_url, { method: "POST", cache: "no-store", body: form });
-    const payload = await readPayload(response);
-    if (!response.ok) throw new Error(payload.message || `HTTP ${response.status}`);
-
-    if (payload.preview_url) model.preview_url = payload.preview_url;
-    model.has_preview = true;
-    renderHero(model, Date.now());
-    refreshCardCover(model);
-    refreshBadge(model);
-    setDrawerBusy("upload", `已替换：${payload.saved_image || "预览图"}`);
-    setTimeout(() => setDrawerBusy(null), 2200);
-  } catch (error) {
-    setDrawerBusy("upload", `替换失败：${error.message}`);
-    state.busy.get(model.id).error = true;
-    renderDrawerStatus();
-  }
-}
-
-async function readPayload(response) {
-  const raw = await response.text();
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object") return parsed;
-  } catch {
-    // 后端报错时可能是纯文本
-  }
-  return { message: raw.slice(0, 200) };
-}
-
-function refreshBadge(model) {
-  const card = state.listEl?.querySelector(`.mk-mm-card[data-id="${model.id}"]`);
-  if (!card) return;
-  const cover = card.querySelector(".mk-mm-cover");
-  const badges = cover?.querySelector(".mk-mm-badges");
-  if (!badges) return;
-  badges.replaceChildren();
-  badges.append(model.has_info ? badge("txt") : badge("无 txt", "warn"));
-  if (!model.has_preview) badges.append(badge("无图", "warn"));
-}
-
-function refreshCardCover(model) {
-  const card = state.listEl?.querySelector(`.mk-mm-card[data-id="${model.id}"]`);
-  const cover = card?.querySelector(".mk-mm-cover");
-  if (!cover) return;
-  if (!model.has_preview) return;
-  cover.classList.remove("is-empty");
-  cover.querySelector(".mk-mm-letter")?.remove();
-  let image = cover.querySelector("img");
-  if (!image) {
-    image = document.createElement("img");
-    image.alt = model.name;
-    image.loading = "lazy";
-    image.decoding = "async";
-    cover.prepend(image);
-  }
-  image.src = thumbUrl(model);
 }
 
 // ── 数据加载 ───────────────────────────────────────────────────────────────
@@ -1911,14 +1700,11 @@ async function loadModels(force = false) {
   }
 }
 
-function loadIfNeeded() {
-  if (!state.models.length && !state.loading) loadModels();
-}
-
 // ── 面板骨架 ───────────────────────────────────────────────────────────────
 
 function buildPanel() {
   injectStyles();
+
   const backdrop = el("div", "mk-mm-backdrop");
   backdrop.id = ROOT_ID;
 
@@ -1929,35 +1715,48 @@ function buildPanel() {
 
   panel.innerHTML = `
     <header class="mk-mm-head">
-      <div class="mk-mm-head-icon">▤</div>
-      <div class="mk-mm-head-titles">
-        <div class="mk-mm-head-title">模型管理器</div>
-        <div class="mk-mm-head-sub"></div>
+      <div class="mk-mm-brand">
+        <span class="mk-mm-mark">MK</span>
+        <div class="mk-mm-titles">
+          <h1>模型管理器</h1>
+          <p class="mk-mm-sub"></p>
+        </div>
       </div>
-      <div class="mk-mm-head-spacer"></div>
-      <input class="mk-mm-search" type="search" placeholder="搜索模型名 / 路径 / 类型" />
-      <button class="mk-mm-icon-btn mk-mm-refresh" type="button" title="重新扫描">⟳</button>
-      <button class="mk-mm-icon-btn mk-mm-close" type="button" title="关闭">✕</button>
+      <div class="mk-mm-tools">
+        <label class="mk-mm-search">
+          ${ICON.search}
+          <input type="search" placeholder="搜索模型名 / 路径 / 类型" />
+        </label>
+        <button class="mk-mm-icon-btn mk-mm-refresh" type="button" title="重新扫描">${ICON.refresh}</button>
+        <button class="mk-mm-icon-btn mk-mm-close" type="button" title="关闭">${ICON.close}</button>
+      </div>
     </header>
+
     <div class="mk-mm-body">
-      <nav class="mk-mm-tree"></nav>
+      <nav class="mk-mm-side"></nav>
       <section class="mk-mm-main">
-        <div class="mk-mm-crumb">
-          <span class="mk-mm-crumb-path"></span>
-          <span class="mk-mm-crumb-count"></span>
-          <div class="mk-mm-seg mk-mm-sort"></div>
+        <div class="mk-mm-toolbar">
+          <div class="mk-mm-crumbs"></div>
+          <span class="mk-mm-count">0</span>
+          <div class="mk-mm-toolbar-right">
+            <div class="mk-mm-seg"></div>
+          </div>
         </div>
         <div class="mk-mm-grid"></div>
       </section>
       <div class="mk-mm-scrim"></div>
     </div>
+
     <footer class="mk-mm-foot">
       <span class="mk-mm-status"></span>
-      <span class="mk-mm-foot-spacer"></span>
-      <span class="mk-mm-scanned"></span>
-      <button class="mk-mm-btn mk-mm-missing" type="button">只看缺失</button>
-      <button class="mk-mm-btn is-primary mk-mm-reload" type="button">刷新列表</button>
+      <div class="mk-mm-foot-right">
+        <span class="mk-mm-scanned"></span>
+        <button class="mk-mm-chip mk-mm-missing" type="button">只看缺失</button>
+        <button class="mk-mm-btn mk-mm-reload" type="button">刷新列表</button>
+      </div>
     </footer>
+
+    <div class="mk-mm-toast"></div>
     <div class="mk-mm-resize" title="拖动调整宽度"></div>
   `;
 
@@ -1967,32 +1766,44 @@ function buildPanel() {
   state.root = backdrop;
   state.panel = panel;
   state.listEl = panel.querySelector(".mk-mm-grid");
-  state.crumbEl = panel.querySelector(".mk-mm-crumb-path");
-  state.countEl = panel.querySelector(".mk-mm-crumb-count");
-  state.statusEl = panel.querySelector(".mk-mm-status");
-  state.sortBar = panel.querySelector(".mk-mm-sort");
+  state.crumbsEl = panel.querySelector(".mk-mm-crumbs");
+  state.countEl = panel.querySelector(".mk-mm-count");
+  state.footStatus = panel.querySelector(".mk-mm-status");
+  state.scannedEl = panel.querySelector(".mk-mm-scanned");
+  state.subEl = panel.querySelector(".mk-mm-sub");
   state.missingBtn = panel.querySelector(".mk-mm-missing");
 
+  const seg = panel.querySelector(".mk-mm-seg");
   for (const sort of SORTS) {
-    const button = el("button", `mk-mm-seg-item${sort.id === state.sort ? " is-on" : ""}`, sort.label);
+    const button = el("button", sort.id === state.sort ? "is-on" : "", sort.label);
     button.type = "button";
     button.dataset.sort = sort.id;
-    button.addEventListener("click", () => setSort(sort.id));
-    state.sortBar.append(button);
+    button.addEventListener("click", () => {
+      state.sort = sort.id;
+      for (const node of seg.querySelectorAll("button")) node.classList.toggle("is-on", node.dataset.sort === sort.id);
+      renderList();
+    });
+    seg.append(button);
   }
 
   panel.querySelector(".mk-mm-close").addEventListener("click", close);
   panel.querySelector(".mk-mm-refresh").addEventListener("click", () => loadModels(true));
   panel.querySelector(".mk-mm-reload").addEventListener("click", () => loadModels(true));
-  panel.querySelector(".mk-mm-missing").addEventListener("click", toggleMissing);
+  panel.querySelector(".mk-mm-missing").addEventListener("click", () => {
+    state.missingOnly = !state.missingOnly;
+    state.missingBtn.classList.toggle("is-on", state.missingOnly);
+    renderList();
+    renderStatus();
+  });
 
-  const search = panel.querySelector(".mk-mm-search");
+  const search = panel.querySelector(".mk-mm-search input");
   let searchTimer = 0;
   search.addEventListener("input", () => {
     window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => {
       state.search = search.value;
       renderList();
+      renderStatus();
     }, 150);
   });
 
@@ -2000,34 +1811,18 @@ function buildPanel() {
     event.stopPropagation();
     if (event.target === backdrop) close();
   });
-
+  panel.addEventListener("pointerdown", (event) => event.stopPropagation());
   panel.querySelector(".mk-mm-scrim").addEventListener("click", closeDrawer);
 
-  panel.addEventListener("pointerdown", (event) => event.stopPropagation());
   bindResize(panel.querySelector(".mk-mm-resize"));
 
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || !isOpen()) return;
-    if (state.panel.classList.contains("is-detail")) closeDrawer();
+    if (panel.classList.contains("is-detail")) closeDrawer();
     else close();
   });
 
   state.mounted = true;
-}
-
-function renderAll() {
-  if (!state.panel) return;
-  renderTree(state.panel.querySelector(".mk-mm-tree"));
-  const sub = state.panel.querySelector(".mk-mm-head-sub");
-  const totalSize = state.models.reduce((sum, model) => sum + (model.size || 0), 0);
-  sub.textContent = state.models.length
-    ? `${state.models.length} 个模型 · ${formatBytes(totalSize)}`
-    : state.loading
-      ? "正在读取…"
-      : "没有找到模型";
-  state.panel.querySelector(".mk-mm-scanned").textContent = state.scannedAt ? `上次扫描 ${formatClock(state.scannedAt)}` : "";
-  state.missingBtn.classList.toggle("is-on", state.missingOnly);
-  renderList();
 }
 
 function bindResize(handle) {
@@ -2039,7 +1834,6 @@ function bindResize(handle) {
     event.preventDefault();
     event.stopPropagation();
     const rect = state.panel.getBoundingClientRect();
-    // 居中布局下拖右侧边缘：先固定左边界，再按位移改宽度
     state.panel.style.position = "absolute";
     state.panel.style.left = `${Math.round(rect.left)}px`;
     state.panel.style.top = `${Math.round(rect.top)}px`;
@@ -2070,7 +1864,6 @@ function bindResize(handle) {
     } catch {
       // 忽略写入失败
     }
-    // 恢复居中布局，避免换窗口大小后位置漂移
     state.panel.style.position = "";
     state.panel.style.left = "";
     state.panel.style.top = "";
@@ -2093,7 +1886,7 @@ function open() {
   state.panel.style.width = `${state.width}px`;
   if (!state.models.length && !state.loading) loadModels();
   else renderAll();
-  state.panel.querySelector(".mk-mm-search")?.focus({ preventScroll: true });
+  state.panel.querySelector(".mk-mm-search input")?.focus({ preventScroll: true });
 }
 
 function close() {
