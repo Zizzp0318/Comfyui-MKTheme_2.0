@@ -510,7 +510,7 @@ def _parse_legacy_info_text(text):
 
 
 def _meta_to_text(meta):
-    """给旧版侧栏/兼容接口用的纯文本视图。"""
+    """给旧客户端/兼容接口用的纯文本视图。"""
     lines = [
         "来源: Civitai",
         f"网页地址: {meta.get('url') or '—'}",
@@ -794,7 +794,7 @@ async def _save_info_route(request):
             "saved_info": f"info/{model_id}.json",
         })
 
-    # 兼容旧侧栏：{ text } 仍然写 .txt
+    # 兼容旧客户端：{ text } 仍然写 .txt
     text = payload.get("text")
     if not isinstance(text, str):
         raise web.HTTPBadRequest(text="保存信息失败：需要 data 或 text")

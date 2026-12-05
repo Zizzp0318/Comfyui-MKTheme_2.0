@@ -3,13 +3,14 @@
 不注册任何节点，只做两件事：
 
 1. ``WEB_DIRECTORY`` 把 ``web/`` 下的 JS 扩展注入 ComfyUI 前端
-   （Run 栏节点工具按钮、模型管理器侧栏）。
+   （Run 栏节点工具按钮、模型管理器面板）。
 2. 启动时注册模型管理器的 HTTP 路由（``/mk-theme-2/model-manager/*``），
    提供模型清单、同名 .txt 信息读写、预览图上传、Civitai 信息抓取。
 
 目录约定：
     model_manager.py  模型管理器后端路由
     web/js/           前端扩展脚本，ComfyUI 启动时自动扫描并加载
+                      （mk_runbar_button.js 菜单 → model_manager_panel.js 面板）
 """
 
 WEB_DIRECTORY = "./web"

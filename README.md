@@ -103,7 +103,7 @@ POST /mk-theme-2/model-manager/civitai/{token}        抓取 C 站信息（可�
 
 `token` 是绝对路径的 URL-safe base64，后端校验路径必须落在 **models 目录或插件数据目录** 内，避免越权读写。
 
-> 旧的侧栏版仍在（`web/js/model_manager_sidebar.js`），开关在文件顶部 `ENABLE_SIDEBAR_TAB`；新面板稳定后改成 `false` 即可摘掉。
+> 旧的左侧栏版本已删除，模型管理器只保留 Run 栏菜单里的弹窗面板。
 
 ## 文件结构
 
@@ -115,8 +115,7 @@ Comfyui-MKTheme_2.0/
 ├─ README.md
 └─ web/js/
    ├─ mk_runbar_button.js          # Run 栏按钮 + 下拉菜单（菜单里唤起面板）
-   ├─ model_manager_panel.js       # 模型管理器面板 UI（挂 window.MKThemeModelManager）
-   └─ model_manager_sidebar.js     # 旧版侧栏 UI（可关）
+   └─ model_manager_panel.js       # 模型管理器面板 UI（挂 window.MKThemeModelManager）
 ```
 
 > `web/` 下的 `.js` 会被 ComfyUI 递归扫描并作为扩展模块注入。所以 `model_manager_panel.js` **不被 import**，
