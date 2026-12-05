@@ -608,6 +608,25 @@ function injectStyles() {
 .mk-mm-ghost .mk-mm-file { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 
 .mk-mm-block { margin-top: 20px; }
+.mk-mm-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+.mk-mm-block-head > h3 { margin: 0; }
+.mk-mm-linkbtn {
+  height: 22px; padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-3);
+  font: inherit; font-size: 11px;
+  cursor: pointer;
+  transition: all 0.14s var(--ease);
+}
+.mk-mm-linkbtn:hover { color: var(--text); background: rgba(255, 255, 255, 0.07); border-color: var(--line-2); }
 .mk-mm-block > h3 {
   margin: 0 0 9px;
   color: var(--text-3);
@@ -676,13 +695,18 @@ function injectStyles() {
 .mk-mm-mini svg { width: 13px; height: 13px; }
 
 .mk-mm-weight {
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-block;
+  max-width: 100%;
   padding: 3px 8px;
   border-radius: 6px;
   border: 1px solid rgba(122, 162, 255, 0.26);
   background: rgba(122, 162, 255, 0.12);
   color: #cfdcff;
   font-size: 11.5px; font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 
 .mk-mm-chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 26px; cursor: text; }
@@ -1092,7 +1116,10 @@ function ensureDrawer() {
       </section>
 
       <section class="mk-mm-block">
-        <h3>触发词</h3>
+        <div class="mk-mm-block-head">
+          <h3>触发词</h3>
+          <button class="mk-mm-linkbtn mk-mm-words-edit" type="button">编辑</button>
+        </div>
         <div class="mk-mm-chips"></div>
       </section>
 
@@ -1152,7 +1179,8 @@ function ensureDrawer() {
     });
   }
 
-  bindChipsEditing(drawer.querySelector(".mk-mm-chips"));
+  const chipsApi = bindChipsEditing(drawer.querySelector(".mk-mm-chips"));
+  drawer.querySelector(".mk-mm-words-edit").addEventListener("click", () => chipsApi?.startEdit());
   bindNoteEditing(drawer.querySelector(".mk-mm-note"));
 
   return drawer;
@@ -1173,7 +1201,8 @@ function setWeight(value) {
   node.replaceChildren();
   node.classList.toggle("is-empty", !value);
   if (value) {
-    node.append(el("span", "mk-mm-weight", /^strength/i.test(value) ? value : `Strength ${value}`));
+    const text = /strength|权重|强度/i.test(value) ? value : `Strength ${value}`;
+    node.append(el("span", "mk-mm-weight", text));
   } else {
     node.textContent = "未填写";
   }
@@ -1189,12 +1218,7 @@ function fillChips(words) {
   }
   for (const word of words) {
     const tag = el("span", "mk-mm-tag", word);
-    tag.title = "点击复制";
-    tag.addEventListener("click", async (event) => {
-      const text = event.currentTarget.textContent;
-      const ok = await copyText(text);
-      if (ok) notify(`已复制：${text}`);
-    });
+    tag.title = "单击复制 · 双击编辑整块";
     box.append(tag);
   }
 }
@@ -1337,12 +1361,28 @@ async function commitField(key, raw) {
 }
 
 function bindChipsEditing(box) {
-  if (!box) return;
+  if (!box) return null;
   let editor = null;
+  let clickTimer = 0;
 
+  // 整块双击（不管点在 chip 上还是空白处）都进编辑
   box.addEventListener("dblclick", (event) => {
-    if (event.target.closest(".mk-mm-tag")) return;
+    event.preventDefault();
+    window.clearTimeout(clickTimer);
     startEdit();
+  });
+
+  // chip 单击复制：延迟 220ms，双击时会被上面的 clearTimeout 取消
+  box.addEventListener("click", (event) => {
+    const tag = event.target.closest(".mk-mm-tag");
+    if (!tag) return;
+    window.clearTimeout(clickTimer);
+    const text = tag.textContent;
+    clickTimer = window.setTimeout(() => {
+      copyText(text).then((ok) => {
+        if (ok) notify(`已复制：${text}`);
+      });
+    }, 220);
   });
 
   function startEdit() {
@@ -1389,6 +1429,8 @@ function bindChipsEditing(box) {
     fillChips(words);
     await persistMeta({ trigger_words: words });
   }
+
+  return { startEdit };
 }
 
 function bindNoteEditing(note) {
