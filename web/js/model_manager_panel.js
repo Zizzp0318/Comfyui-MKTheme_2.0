@@ -608,14 +608,6 @@ function injectStyles() {
 .mk-mm-ghost .mk-mm-file { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 
 .mk-mm-block { margin-top: 20px; }
-.mk-mm-block-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 9px;
-}
-.mk-mm-block-head > h3 { margin: 0; }
 .mk-mm-linkbtn {
   height: 22px; padding: 0 7px;
   border: 1px solid transparent;
@@ -733,8 +725,8 @@ function injectStyles() {
 }
 .mk-mm-wdel { width: 26px; height: 30px; opacity: 0.55; }
 .mk-mm-wdel:hover { opacity: 1; color: #ff9c9c; background: rgba(255, 106, 106, 0.12); }
-.mk-mm-wfoot { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
-.mk-mm-wfoot > .mk-mm-linkbtn:first-child { margin-right: auto; }
+.mk-mm-wfoot { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+.mk-mm-whint { margin-left: auto; color: var(--text-3); font-size: 10.5px; }
 .mk-mm-tag {
   padding: 4px 8px;
   border: 1px solid var(--line-2);
@@ -1141,10 +1133,7 @@ function ensureDrawer() {
       </section>
 
       <section class="mk-mm-block">
-        <div class="mk-mm-block-head">
-          <h3>触发词</h3>
-          <button class="mk-mm-linkbtn mk-mm-words-edit" type="button">编辑</button>
-        </div>
+        <h3>触发词</h3>
         <div class="mk-mm-chips"></div>
       </section>
 
@@ -1204,8 +1193,7 @@ function ensureDrawer() {
     });
   }
 
-  const chipsApi = bindChipsEditing(drawer.querySelector(".mk-mm-chips"));
-  drawer.querySelector(".mk-mm-words-edit").addEventListener("click", () => chipsApi?.startEdit());
+  bindChipsEditing(drawer.querySelector(".mk-mm-chips"));
   bindNoteEditing(drawer.querySelector(".mk-mm-note"));
 
   return drawer;
@@ -1484,29 +1472,41 @@ function buildWordsEditor(container, words, handlers) {
 
   const foot = el("div", "mk-mm-wfoot");
   const add = el("button", "mk-mm-linkbtn", "+ 添加一条");
-  const cancel = el("button", "mk-mm-linkbtn", "取消");
-  const save = el("button", "mk-mm-btn primary", "保存");
   add.type = "button";
-  cancel.type = "button";
-  save.type = "button";
-
   add.addEventListener("click", () => addRow().input.focus());
-  cancel.addEventListener("click", () => handlers.onCancel());
-  save.addEventListener("click", () => {
-    const next = rows.map((item) => item.input.value.trim()).filter(Boolean);
-    handlers.onSave(next);
-  });
-  foot.append(add, cancel, save);
+  foot.append(add, el("span", "mk-mm-whint", "点击空白处保存 · Esc 取消"));
   wrap.append(foot);
+
+  // 点编辑器以外的任何地方就算保存（唯一出口，不再有按钮）
+  let closed = false;
+  function finish(save) {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener("pointerdown", onOutside, true);
+    if (save) handlers.onSave(rows.map((item) => item.input.value.trim()).filter(Boolean));
+    else handlers.onCancel();
+  }
+
+  function onOutside(event) {
+    if (!wrap.contains(event.target)) finish(true);
+  }
+
+  // 等这一帧过去再挂监听，避免打开它的那次 pointerdown 直接把编辑器关掉
+  requestAnimationFrame(() => {
+    if (!closed) document.addEventListener("pointerdown", onOutside, true);
+  });
 
   wrap.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       event.preventDefault();
-      handlers.onCancel();
-    } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault();
-      save.click();
+      finish(false);
     }
+  });
+
+  wrap.addEventListener("focusout", () => {
+    window.setTimeout(() => {
+      if (!closed && !wrap.contains(document.activeElement)) finish(true);
+    }, 0);
   });
 
   container.replaceChildren(wrap);
