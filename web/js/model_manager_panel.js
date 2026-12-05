@@ -609,15 +609,15 @@ function injectStyles() {
 .mk-mm-drawer-body {
   min-height: 0;
   overflow: auto;
-  padding: 12px;
+  padding: 10px 12px;
   display: grid;
-  gap: 10px;
+  gap: 8px;
   align-content: start;
 }
 .mk-mm-hero {
   position: relative;
   width: 100%;
-  height: 200px;
+  height: 170px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   background: linear-gradient(
@@ -1234,16 +1234,6 @@ function ensureDrawer() {
           <input class="mk-mm-input mk-mm-field-editor" data-editor="name" hidden />
         </div>
         <div class="mk-mm-field">
-          <span class="mk-mm-field-label">触发词</span>
-          <div class="mk-mm-field-view">
-            <span class="mk-mm-field-value" data-field="trigger_words"></span>
-            <button class="mk-mm-copy" type="button" data-copy="trigger_words" title="复制触发词">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
-            </button>
-          </div>
-          <input class="mk-mm-input mk-mm-field-editor" data-editor="trigger_words" hidden />
-        </div>
-        <div class="mk-mm-field">
           <span class="mk-mm-field-label">基础模型</span>
           <div class="mk-mm-field-view">
             <span class="mk-mm-field-value" data-field="base_model"></span>
@@ -1253,37 +1243,47 @@ function ensureDrawer() {
           </div>
           <input class="mk-mm-input mk-mm-field-editor" data-editor="base_model" hidden />
         </div>
+        <div class="mk-mm-field">
+          <span class="mk-mm-field-label">触发词</span>
+          <div class="mk-mm-field-view">
+            <span class="mk-mm-field-value" data-field="trigger_words"></span>
+            <button class="mk-mm-copy" type="button" data-copy="trigger_words" title="复制触发词">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+            </button>
+          </div>
+          <input class="mk-mm-input mk-mm-field-editor" data-editor="trigger_words" hidden />
+        </div>
         <div class="mk-mm-info-note"></div>
+      </div>
+      <div class="mk-mm-docs">
+        <section class="mk-mm-doc" data-doc="notes">
+          <div class="mk-mm-doc-head" role="button" tabindex="0" aria-expanded="false">
+            <span class="mk-mm-doc-chev">▸</span>
+            <span class="mk-mm-doc-title">备注</span>
+            <span class="mk-mm-doc-hint"></span>
+            <button class="mk-mm-copy" type="button" data-copy-doc="notes" title="复制备注">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+            </button>
+          </div>
+          <div class="mk-mm-doc-body" hidden></div>
+          <textarea class="mk-mm-input mk-mm-doc-editor" hidden></textarea>
+        </section>
+      </div>
+      <div class="mk-mm-fields">
+        <div class="mk-mm-field">
+          <span class="mk-mm-field-label">模型权重</span>
+          <div class="mk-mm-field-view">
+            <span class="mk-mm-field-value" data-field="weight"></span>
+            <button class="mk-mm-copy" type="button" data-copy="weight" title="复制模型权重">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+            </button>
+          </div>
+          <input class="mk-mm-input mk-mm-field-editor" data-editor="weight" hidden />
+        </div>
       </div>
       <div class="mk-mm-drawer-actions">
         <input class="mk-mm-input mk-mm-civitai-input" type="text" spellcheck="false" placeholder="Civitai URL / ID（可选，hash 查不到时填）" />
         <button class="mk-mm-btn is-primary mk-mm-civitai" type="button">从 C 站下载信息</button>
-      </div>
-      <div class="mk-mm-docs">
-      <section class="mk-mm-doc" data-doc="usage_tips">
-        <div class="mk-mm-doc-head" role="button" tabindex="0" aria-expanded="false">
-          <span class="mk-mm-doc-chev">▸</span>
-          <span class="mk-mm-doc-title">使用提示</span>
-          <span class="mk-mm-doc-hint"></span>
-          <button class="mk-mm-copy" type="button" data-copy-doc="usage_tips" title="复制使用提示">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
-          </button>
-        </div>
-        <div class="mk-mm-doc-body" hidden></div>
-        <textarea class="mk-mm-input mk-mm-doc-editor" hidden></textarea>
-      </section>
-      <section class="mk-mm-doc" data-doc="description">
-        <div class="mk-mm-doc-head" role="button" tabindex="0" aria-expanded="false">
-          <span class="mk-mm-doc-chev">▸</span>
-          <span class="mk-mm-doc-title">作者说明</span>
-          <span class="mk-mm-doc-hint"></span>
-          <button class="mk-mm-copy" type="button" data-copy-doc="description" title="复制作者说明">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
-          </button>
-        </div>
-        <div class="mk-mm-doc-body" hidden></div>
-        <textarea class="mk-mm-input mk-mm-doc-editor" hidden></textarea>
-      </section>
       </div>
           <div class="mk-mm-drawer-status" aria-live="polite"></div>
     </div>
@@ -1428,6 +1428,7 @@ function fillInfoFields(data) {
   setFieldValue("name", data?.name || "");
   setFieldValue("trigger_words", (data?.trigger_words || []).join(", "));
   setFieldValue("base_model", data?.base_model || "");
+  setFieldValue("weight", data?.weight || "");
   fillDocs(data);
 
   for (const editor of state.drawer?.querySelectorAll(".mk-mm-field-editor") || []) {
@@ -1439,8 +1440,7 @@ function fillInfoFields(data) {
 }
 
 const DOC_EMPTY = {
-  usage_tips: "C 站公开接口没有这个字段，双击可以手动填",
-  description: "还没有作者说明",
+  notes: "还没有备注，双击写一点",
 };
 
 function fillDocs(data) {

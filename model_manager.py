@@ -41,7 +41,8 @@ MODEL_EXTENSIONS = {
 
 PREVIEW_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
 INFO_TEXT_LIMIT = 64 * 1024
-META_TEXT_LIMIT = 20000  # 作者说明 / 使用提示的存储上限（纯文本）
+META_TEXT_LIMIT = 20000  # 抓取文本的临时上限
+META_NOTES_LIMIT = 4000  # 备注的存储上限
 # 用户主站是 civitai.red（civitai.com 分家后基本不用），
 # 所以模型页地址统一生成 .red 的链接，镜像也优先试 .red。
 CIVITAI_SITE_URL = "https://civitai.red"
@@ -390,22 +391,29 @@ def _html_to_text(raw, limit=META_TEXT_LIMIT):
     return result[:limit]
 
 
-USAGE_TIP_TITLES = ("usage tips", "usage tip", "使用提示", "使用说明", "使用技巧", "用法")
+# C 站的 "Usage Tips" 其实就是作者建议的模型权重，公开接口没有独立字段，
+# 只能从作者说明正文里抓 “Strength: 0.5-0.7” / “Suggested strength: 0.2~1.5” 这类句子。
+WEIGHT_PATTERN = re.compile(
+    r"(?i)((?:suggested\s+|recommended\s+|建议\s*)?(?:strength|weight|权重|强度)\s*[:：]\s*[0-9][0-9.,\s]*[-~–—]?\s*[0-9.]*)"
+)
 
 
-def _extract_html_section(raw, titles):
-    """从说明 HTML 里捞出标题命中的那一节（到同/更高层级的下一个标题为止）。"""
-    if not raw:
+def _extract_weight(raw):
+    """从作者说明里抽模型权重建议，最多留 3 条。"""
+    text = _html_to_text(raw)
+    if not text:
         return ""
-    for match in re.finditer(r"(?is)<h([1-6])[^>]*>(.*?)</h\1>", raw):
-        title = _html_to_text(match.group(2)).strip().lower()
-        if any(word in title for word in titles):
-            start = match.end()
-            level = match.group(1)
-            nxt = re.search(rf"(?is)<h[1-{level}][^>]*>", raw[start:])
-            end = start + nxt.start() if nxt else len(raw)
-            return _html_to_text(raw[start:end])
-    return ""
+
+    items = []
+    for match in WEIGHT_PATTERN.finditer(text):
+        line = re.sub(r"\s+", " ", match.group(1)).strip()
+        line = line.replace("：", ":").replace("，", ",")
+        if line.lower() not in {item.lower() for item in items}:
+            items.append(line)
+        if len(items) >= 3:
+            break
+
+    return " · ".join(items)[:200]
 
 
 def _canonical_civitai_url(url):
@@ -443,8 +451,8 @@ def _normalize_meta(raw):
         "name": str(raw.get("name") or "").strip(),
         "trigger_words": words,
         "base_model": str(raw.get("base_model") or "").strip(),
-        "usage_tips": str(raw.get("usage_tips") or "").strip()[:META_TEXT_LIMIT],
-        "description": str(raw.get("description") or "").strip()[:META_TEXT_LIMIT],
+        "weight": str(raw.get("weight") or "").strip()[:200],
+        "notes": str(raw.get("notes") or "").strip()[:META_NOTES_LIMIT],
         "model_id": raw.get("model_id"),
         "version_id": raw.get("version_id"),
         "source": str(raw.get("source") or "civitai"),
@@ -510,6 +518,8 @@ def _meta_to_text(meta):
     ]
     if meta.get("base_model"):
         lines.insert(3, f"基础模型: {meta['base_model']}")
+    if meta.get("weight"):
+        lines.insert(4, f"模型权重: {meta['weight']}")
     return "\n".join(lines) + "\n"
 
 
@@ -936,7 +946,7 @@ def _first_civitai_image(payload):
 
 
 def _civitai_meta(model_path, sha256, payload, image, model_payload=None):
-    """收敛成要存的信息：地址 / 名字 / 触发词 / 基础模型 / 使用提示 / 作者说明。"""
+    """收敛成要存的信息：地址 / 名字 / 触发词 / 基础模型 / 模型权重。"""
     model = model_payload or payload.get("model") or {}
     model_id = payload.get("modelId") or model.get("id")
     version_id = payload.get("id")
@@ -948,19 +958,12 @@ def _civitai_meta(model_path, sha256, payload, image, model_payload=None):
     trained_words = payload.get("trainedWords") or []
     description_html = model.get("description") or payload.get("description") or ""
 
-    # Usage Tips：公开 v1 接口没有独立字段，先看有没有（万一有），
-    # 否则从作者说明里抽同名小节；都没有就留空，交由用户手填。
-    usage_tips = str(payload.get("usageTips") or model.get("usageTips") or "").strip()
-    if not usage_tips:
-        usage_tips = _extract_html_section(description_html, USAGE_TIP_TITLES)
-
     return _normalize_meta({
         "url": url,
         "name": model.get("name") or payload.get("name") or "",
         "trigger_words": [str(word) for word in trained_words if str(word).strip()],
         "base_model": payload.get("baseModel") or "",
-        "usage_tips": usage_tips,
-        "description": _html_to_text(description_html),
+        "weight": _extract_weight(description_html),
         "model_id": model_id,
         "version_id": version_id,
         "source": "civitai",
