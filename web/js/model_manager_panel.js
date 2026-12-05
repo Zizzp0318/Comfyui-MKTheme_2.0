@@ -1244,6 +1244,16 @@ function ensureDrawer() {
           <input class="mk-mm-input mk-mm-field-editor" data-editor="base_model" hidden />
         </div>
         <div class="mk-mm-field">
+          <span class="mk-mm-field-label">模型权重</span>
+          <div class="mk-mm-field-view">
+            <span class="mk-mm-field-value" data-field="weight"></span>
+            <button class="mk-mm-copy" type="button" data-copy="weight" title="复制模型权重">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+            </button>
+          </div>
+          <input class="mk-mm-input mk-mm-field-editor" data-editor="weight" hidden />
+        </div>
+        <div class="mk-mm-field">
           <span class="mk-mm-field-label">触发词</span>
           <div class="mk-mm-field-view">
             <span class="mk-mm-field-value" data-field="trigger_words"></span>
@@ -1268,18 +1278,6 @@ function ensureDrawer() {
           <div class="mk-mm-doc-body" hidden></div>
           <textarea class="mk-mm-input mk-mm-doc-editor" hidden></textarea>
         </section>
-      </div>
-      <div class="mk-mm-fields">
-        <div class="mk-mm-field">
-          <span class="mk-mm-field-label">模型权重</span>
-          <div class="mk-mm-field-view">
-            <span class="mk-mm-field-value" data-field="weight"></span>
-            <button class="mk-mm-copy" type="button" data-copy="weight" title="复制模型权重">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
-            </button>
-          </div>
-          <input class="mk-mm-input mk-mm-field-editor" data-editor="weight" hidden />
-        </div>
       </div>
       <div class="mk-mm-drawer-actions">
         <input class="mk-mm-input mk-mm-civitai-input" type="text" spellcheck="false" placeholder="Civitai URL / ID（可选，hash 查不到时填）" />
