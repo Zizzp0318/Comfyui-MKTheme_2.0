@@ -29,9 +29,10 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 - **左树**：库 → 分类（主模型 / LoRA / 其它）→ 目录（checkpoints、clip…）→ 子目录，每级带数量；折叠状态记在 `localStorage`。
 - **右网格**：`auto-fill minmax(150px,1fr)`，3:4 封面，名称 + 大小 · 类型；封面角标显示是否有 `.txt`、是否有预览图。
 - **排序**：名称 / 大小 / 时间；底栏「只看缺失」一键筛出缺信息或缺图的模型。
-- **详情抽屉**：大图（右上角「替换图片」按钮，上传即替换；点图不再放大）、路径 / 大小 / 类型 / 修改时间，
-  网页地址 / 名称 / 触发词三个字段默认只读，**双击才变输入框**（回车或失焦保存、Esc 取消），
-  每行右侧有复制图标；底部是 Civitai URL/ID 输入框和「从 C 站下载信息」。
+- **详情抽屉**：大图（右上角「替换图片」按钮，上传即替换；点图不再放大）、路径 / 大小 / 类型 / 修改时间；
+  网页地址 / 名称 / 触发词 / 基础模型四个字段默认只读，**双击才变输入框**（回车或失焦保存、Esc 取消），
+  每行右侧有复制图标；下面是「使用提示」「作者说明」两个折叠块（点标题展开、显示字数、可复制、双击正文编辑），
+  最后是 Civitai URL/ID 输入框和「从 C 站下载信息」。
 - **面板可拖宽**：拖右边缘调宽，宽度记在 `localStorage`（最小 880）。
 - `Esc` 先关抽屉、再关面板。
 
@@ -55,6 +56,8 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
   "name": "One Obsession v24",
   "trigger_words": ["one obsession", "1girl"],
   "base_model": "SDXL 1.0",
+  "usage_tips": "（C 站公开接口没有该字段时为空，可手动填）",
+  "description": "作者在模型主页写的说明，HTML 已转成纯文本",
   "model_id": 1318945,
   "version_id": 3218603,
   "source": "civitai",
@@ -78,8 +81,11 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 - 扫描 `models` 目录（含 `extra_model_paths.yaml` 登记的路径），按「主模型 / LoRA / 其它」分类。
 - 预览图支持 `?w=320` 生成缩略图（Pillow 缩放后缓存到 `cache/thumbs`），网格只加载小图，详情里才取原图。
 - **从 C 站下载**：按文件 SHA256（含 safetensors 的 `sshs_model_hash` 等元数据、旧版 8 位 hash）查 Civitai，
-  把网页地址 / 名字 / 触发词写进 `info/<id>.json`，并把版本首图下载到 `previews/`；
+  把网页地址 / 名字 / 触发词 / 基础模型 / 使用提示 / 作者说明写进 `info/<id>.json`，并把版本首图下载到 `previews/`；
   hash 匹配不上时可填 Civitai 模型页 URL 或 ID 手动绑定。
+  作者说明来自 `/api/v1/models/{id}`（版本接口里只有精简模型对象），HTML 会转成纯文本、上限 2 万字。
+  **使用提示**：公开 v1 接口没有独立字段（试过 `withUsageTips` 等参数都不返回），
+  所以先看返回里有没有，再试着从作者说明中抓「Usage Tips / 使用提示」小节，都没有就留空、可在面板里双击手填。
   C 站接口有镜像回退，优先用户主站：`civitai.red` → `civitai.work` → `civitai.top` → `civitai.com`。
   生成的模型页地址统一是 `https://civitai.red/...`（可在 `model_manager.py` 顶部 `CIVITAI_SITE_URL` 改）。
 

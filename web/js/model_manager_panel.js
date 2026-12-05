@@ -617,7 +617,7 @@ function injectStyles() {
 .mk-mm-hero {
   position: relative;
   width: 100%;
-  height: 236px;
+  height: 200px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   background: linear-gradient(
@@ -781,6 +781,82 @@ function injectStyles() {
   line-height: 1.4;
 }
 .mk-mm-info-note:empty {
+  display: none;
+}
+
+/* ── 使用提示 / 作者说明 ── */
+.mk-mm-docs {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.mk-mm-doc {
+  align-self: start;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+}
+.mk-mm-doc-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px 5px 8px;
+  background: rgba(255, 255, 255, 0.035);
+  cursor: pointer;
+  user-select: none;
+}
+.mk-mm-doc-head:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.mk-mm-doc-chev {
+  color: #767c86;
+  font-size: 10px;
+  line-height: 1;
+}
+.mk-mm-doc-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+.mk-mm-doc-hint {
+  color: var(--descrip-text, #8a8f98);
+  font-size: 10px;
+  margin-left: 2px;
+}
+.mk-mm-doc-head .mk-mm-copy {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+}
+.mk-mm-doc-body {
+  max-height: 150px;
+  overflow: auto;
+  padding: 8px;
+  color: #cfd3d9;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: text;
+}
+.mk-mm-doc-body.is-empty {
+  color: var(--descrip-text, #8a8f98);
+  cursor: default;
+}
+.mk-mm-doc-body[hidden] {
+  display: none;
+}
+.mk-mm-doc-editor {
+  width: 100%;
+  min-height: 130px;
+  max-height: 260px;
+  border: 0;
+  border-radius: 0;
+  padding: 8px;
+  font: 11px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  resize: vertical;
+}
+.mk-mm-doc-editor[hidden] {
   display: none;
 }
 .mk-mm-drawer-actions {
@@ -1167,13 +1243,49 @@ function ensureDrawer() {
           </div>
           <input class="mk-mm-input mk-mm-field-editor" data-editor="trigger_words" hidden />
         </div>
+        <div class="mk-mm-field">
+          <span class="mk-mm-field-label">基础模型</span>
+          <div class="mk-mm-field-view">
+            <span class="mk-mm-field-value" data-field="base_model"></span>
+            <button class="mk-mm-copy" type="button" data-copy="base_model" title="复制基础模型">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+            </button>
+          </div>
+          <input class="mk-mm-input mk-mm-field-editor" data-editor="base_model" hidden />
+        </div>
         <div class="mk-mm-info-note"></div>
       </div>
       <div class="mk-mm-drawer-actions">
         <input class="mk-mm-input mk-mm-civitai-input" type="text" spellcheck="false" placeholder="Civitai URL / ID（可选，hash 查不到时填）" />
         <button class="mk-mm-btn is-primary mk-mm-civitai" type="button">从 C 站下载信息</button>
       </div>
-      <div class="mk-mm-drawer-status" aria-live="polite"></div>
+      <div class="mk-mm-docs">
+      <section class="mk-mm-doc" data-doc="usage_tips">
+        <div class="mk-mm-doc-head" role="button" tabindex="0" aria-expanded="false">
+          <span class="mk-mm-doc-chev">▸</span>
+          <span class="mk-mm-doc-title">使用提示</span>
+          <span class="mk-mm-doc-hint"></span>
+          <button class="mk-mm-copy" type="button" data-copy-doc="usage_tips" title="复制使用提示">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+          </button>
+        </div>
+        <div class="mk-mm-doc-body" hidden></div>
+        <textarea class="mk-mm-input mk-mm-doc-editor" hidden></textarea>
+      </section>
+      <section class="mk-mm-doc" data-doc="description">
+        <div class="mk-mm-doc-head" role="button" tabindex="0" aria-expanded="false">
+          <span class="mk-mm-doc-chev">▸</span>
+          <span class="mk-mm-doc-title">作者说明</span>
+          <span class="mk-mm-doc-hint"></span>
+          <button class="mk-mm-copy" type="button" data-copy-doc="description" title="复制作者说明">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+          </button>
+        </div>
+        <div class="mk-mm-doc-body" hidden></div>
+        <textarea class="mk-mm-input mk-mm-doc-editor" hidden></textarea>
+      </section>
+      </div>
+          <div class="mk-mm-drawer-status" aria-live="polite"></div>
     </div>
   `;
 
@@ -1196,8 +1308,45 @@ function ensureDrawer() {
     window.open(url, "_blank", "noopener");
   });
 
-  for (const button of drawer.querySelectorAll(".mk-mm-copy")) {
+  for (const button of drawer.querySelectorAll(".mk-mm-copy[data-copy]")) {
     button.addEventListener("click", () => copyField(button.dataset.copy, button));
+  }
+
+  for (const button of drawer.querySelectorAll("[data-copy-doc]")) {
+    button.addEventListener("click", () => copyDoc(button.dataset.copyDoc, button));
+  }
+
+  // 使用提示 / 作者说明：点头部展开折叠，双击正文进入编辑，失焦保存、Esc 取消
+  for (const doc of drawer.querySelectorAll(".mk-mm-doc")) {
+    const key = doc.dataset.doc;
+    const head = doc.querySelector(".mk-mm-doc-head");
+    const body = doc.querySelector(".mk-mm-doc-body");
+    const editor = doc.querySelector(".mk-mm-doc-editor");
+
+    head.addEventListener("click", (event) => {
+      if (event.target.closest("button")) return;
+      toggleDoc(key);
+    });
+    head.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      toggleDoc(key);
+    });
+
+    body.addEventListener("dblclick", (event) => {
+      if (event.target.closest("button")) return;
+      event.preventDefault();
+      beginDocEdit(key);
+    });
+    editor.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cancelDocEdit(key);
+      }
+    });
+    editor.addEventListener("blur", () => {
+      if (!editor.hidden) commitDoc(key, editor.value);
+    });
   }
 
   // 字段平时是只读文本，双击才变输入框：回车 / 失焦保存，Esc 取消
@@ -1255,6 +1404,7 @@ function renderDrawerStatus() {
     ".mk-mm-hero-replace",
     ".mk-mm-open-url",
     ".mk-mm-field-editor",
+    ".mk-mm-doc-editor",
     ".mk-mm-copy",
   ]) {
     for (const node of state.drawer.querySelectorAll(selector)) {
@@ -1277,6 +1427,8 @@ function fillInfoFields(data) {
   setFieldValue("url", data?.url || "");
   setFieldValue("name", data?.name || "");
   setFieldValue("trigger_words", (data?.trigger_words || []).join(", "));
+  setFieldValue("base_model", data?.base_model || "");
+  fillDocs(data);
 
   for (const editor of state.drawer?.querySelectorAll(".mk-mm-field-editor") || []) {
     if (editor.hidden) continue;
@@ -1284,6 +1436,95 @@ function fillInfoFields(data) {
     const view = editor.closest(".mk-mm-field")?.querySelector(".mk-mm-field-view");
     if (view) view.hidden = false;
   }
+}
+
+const DOC_EMPTY = {
+  usage_tips: "C 站公开接口没有这个字段，双击可以手动填",
+  description: "还没有作者说明",
+};
+
+function fillDocs(data) {
+  for (const doc of state.drawer?.querySelectorAll(".mk-mm-doc") || []) {
+    const key = doc.dataset.doc;
+    const body = doc.querySelector(".mk-mm-doc-body");
+    const editor = doc.querySelector(".mk-mm-doc-editor");
+    const hint = doc.querySelector(".mk-mm-doc-hint");
+    const text = String(data?.[key] || "").trim();
+
+    body.textContent = text || DOC_EMPTY[key] || "暂无";
+    body.classList.toggle("is-empty", !text);
+    body.dataset.raw = text;
+    if (hint) hint.textContent = text ? `${text.length} 字` : "空";
+
+    if (editor && !editor.hidden) {
+      editor.hidden = true;
+      body.hidden = !doc.classList.contains("is-open");
+    }
+  }
+}
+
+function toggleDoc(key) {
+  const parts = docParts(key);
+  if (!parts) return;
+  const open = !parts.doc.classList.contains("is-open");
+  parts.doc.classList.toggle("is-open", open);
+  parts.body.hidden = !open;
+  parts.doc.querySelector(".mk-mm-doc-chev").textContent = open ? "▾" : "▸";
+  parts.doc.querySelector(".mk-mm-doc-head")?.setAttribute("aria-expanded", String(open));
+}
+
+function docParts(key) {
+  const doc = state.drawer?.querySelector(`.mk-mm-doc[data-doc="${key}"]`);
+  if (!doc) return null;
+  return {
+    doc,
+    body: doc.querySelector(".mk-mm-doc-body"),
+    editor: doc.querySelector(".mk-mm-doc-editor"),
+  };
+}
+
+function beginDocEdit(key) {
+  const model = currentModel();
+  if (model && state.busy.get(model.id)) return;
+  const parts = docParts(key);
+  if (!parts) return;
+
+  if (!parts.doc.classList.contains("is-open")) toggleDoc(key);
+  parts.editor.value = parts.body.dataset.raw || "";
+  parts.editor.hidden = false;
+  parts.body.hidden = true;
+  parts.editor.focus();
+}
+
+function cancelDocEdit(key) {
+  const parts = docParts(key);
+  if (!parts) return;
+  parts.editor.hidden = true;
+  parts.body.hidden = !parts.doc.classList.contains("is-open");
+}
+
+async function commitDoc(key, value) {
+  const parts = docParts(key);
+  if (!parts) return;
+
+  const text = String(value || "").trim();
+  const previous = String(currentMeta()[key] || "").trim();
+
+  parts.editor.hidden = true;
+  parts.body.hidden = !parts.doc.classList.contains("is-open");
+  if (text === previous) return;
+
+  await persistMeta({ [key]: text });
+}
+
+async function copyDoc(key, button) {
+  const parts = docParts(key);
+  const text = parts?.body.dataset.raw || "";
+  if (!text) return;
+  const ok = await copyText(text);
+  if (!ok) return;
+  button.classList.add("is-copied");
+  setTimeout(() => button.classList.remove("is-copied"), 900);
 }
 
 function currentMeta() {
@@ -1354,12 +1595,7 @@ async function persistMeta(patch) {
   if (!model) return;
 
   const base = currentMeta();
-  const data = {
-    url: base.url || "",
-    name: base.name || "",
-    trigger_words: base.trigger_words || [],
-    ...patch,
-  };
+  const data = { ...base, ...patch };
 
   setDrawerBusy("save", "正在保存…");
   try {

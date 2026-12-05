@@ -17,6 +17,7 @@ import json
 import os
 import re
 import time
+from html import unescape
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -40,6 +41,7 @@ MODEL_EXTENSIONS = {
 
 PREVIEW_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
 INFO_TEXT_LIMIT = 64 * 1024
+META_TEXT_LIMIT = 20000  # 作者说明 / 使用提示的存储上限（纯文本）
 # 用户主站是 civitai.red（civitai.com 分家后基本不用），
 # 所以模型页地址统一生成 .red 的链接，镜像也优先试 .red。
 CIVITAI_SITE_URL = "https://civitai.red"
@@ -362,6 +364,50 @@ def _stored_info(model_id):
     return _safe_realpath(candidate) if os.path.isfile(candidate) else None
 
 
+def _html_to_text(raw, limit=META_TEXT_LIMIT):
+    """C 站说明是富文本 HTML，这里转成可读纯文本（保留段落换行）。"""
+    if not raw:
+        return ""
+    text = re.sub(r"(?is)<(script|style).*?</\1>", " ", raw)
+    text = re.sub(r"(?i)<br\s*/?>", "\n", text)
+    text = re.sub(r"(?i)</(p|div|h[1-6]|li|tr|blockquote)>", "\n", text)
+    text = re.sub(r"(?i)<li[^>]*>", "· ", text)
+    text = re.sub(r"(?s)<[^>]+>", "", text)
+    text = unescape(text).replace("\xa0", " ")
+
+    lines = []
+    blank_run = 0
+    for line in text.splitlines():
+        line = re.sub(r"[ \t]+", " ", line).strip()
+        if line:
+            lines.append(line)
+            blank_run = 0
+        elif blank_run == 0:
+            lines.append("")
+            blank_run = 1
+
+    result = "\n".join(lines).strip()
+    return result[:limit]
+
+
+USAGE_TIP_TITLES = ("usage tips", "usage tip", "使用提示", "使用说明", "使用技巧", "用法")
+
+
+def _extract_html_section(raw, titles):
+    """从说明 HTML 里捞出标题命中的那一节（到同/更高层级的下一个标题为止）。"""
+    if not raw:
+        return ""
+    for match in re.finditer(r"(?is)<h([1-6])[^>]*>(.*?)</h\1>", raw):
+        title = _html_to_text(match.group(2)).strip().lower()
+        if any(word in title for word in titles):
+            start = match.end()
+            level = match.group(1)
+            nxt = re.search(rf"(?is)<h[1-{level}][^>]*>", raw[start:])
+            end = start + nxt.start() if nxt else len(raw)
+            return _html_to_text(raw[start:end])
+    return ""
+
+
 def _canonical_civitai_url(url):
     """任何 civitai 域的模型页地址都归一成用户主站（.red），并保留 modelVersionId。"""
     if not isinstance(url, str):
@@ -397,6 +443,8 @@ def _normalize_meta(raw):
         "name": str(raw.get("name") or "").strip(),
         "trigger_words": words,
         "base_model": str(raw.get("base_model") or "").strip(),
+        "usage_tips": str(raw.get("usage_tips") or "").strip()[:META_TEXT_LIMIT],
+        "description": str(raw.get("description") or "").strip()[:META_TEXT_LIMIT],
         "model_id": raw.get("model_id"),
         "version_id": raw.get("version_id"),
         "source": str(raw.get("source") or "civitai"),
@@ -887,9 +935,9 @@ def _first_civitai_image(payload):
     return None
 
 
-def _civitai_meta(model_path, sha256, payload, image):
-    """把 Civitai 返回收敛成要存的三件事：网页地址 / 名字 / 触发词（附带少量模型元数据）。"""
-    model = payload.get("model") or {}
+def _civitai_meta(model_path, sha256, payload, image, model_payload=None):
+    """收敛成要存的信息：地址 / 名字 / 触发词 / 基础模型 / 使用提示 / 作者说明。"""
+    model = model_payload or payload.get("model") or {}
     model_id = payload.get("modelId") or model.get("id")
     version_id = payload.get("id")
 
@@ -898,17 +946,36 @@ def _civitai_meta(model_path, sha256, payload, image):
         url += f"?modelVersionId={version_id}"
 
     trained_words = payload.get("trainedWords") or []
+    description_html = model.get("description") or payload.get("description") or ""
+
+    # Usage Tips：公开 v1 接口没有独立字段，先看有没有（万一有），
+    # 否则从作者说明里抽同名小节；都没有就留空，交由用户手填。
+    usage_tips = str(payload.get("usageTips") or model.get("usageTips") or "").strip()
+    if not usage_tips:
+        usage_tips = _extract_html_section(description_html, USAGE_TIP_TITLES)
+
     return _normalize_meta({
         "url": url,
         "name": model.get("name") or payload.get("name") or "",
         "trigger_words": [str(word) for word in trained_words if str(word).strip()],
         "base_model": payload.get("baseModel") or "",
+        "usage_tips": usage_tips,
+        "description": _html_to_text(description_html),
         "model_id": model_id,
         "version_id": version_id,
         "source": "civitai",
         "sha256": sha256,
         "updated_at": int(time.time()),
     })
+
+
+async def _fetch_civitai_model(session, model_id):
+    """取模型主页数据（作者说明、完整名称等），版本接口里只有精简版。"""
+    try:
+        return await _civitai_get_json(session, f"/api/v1/models/{model_id}")
+    except Exception as error:
+        print(f"[Comfyui-MKTheme_2.0] Civitai model doc skipped: {error}")
+        return None
 
 
 async def _civitai_get_json(session, path):
@@ -1087,6 +1154,9 @@ async def _civitai_route(request):
             else:
                 sha256, hash_values = await asyncio.to_thread(_hash_candidates, model_path)
                 payload = await _fetch_civitai_version_by_hash(session, hash_values)
+            civitai_model_id = payload.get("modelId") or (payload.get("model") or {}).get("id")
+            model_payload = await _fetch_civitai_model(session, civitai_model_id) if civitai_model_id else None
+
             image = _first_civitai_image(payload)
             image_error = ""
             try:
@@ -1096,7 +1166,7 @@ async def _civitai_route(request):
                 image_error = getattr(error, "text", str(error))
                 print(f"[Comfyui-MKTheme_2.0] Civitai image download failed for {os.path.basename(model_path)}: {image_error}")
 
-        meta = _civitai_meta(model_path, sha256, payload, image)
+        meta = _civitai_meta(model_path, sha256, payload, image, model_payload)
         info_path = _data_file("info", f"{model_id}.json")
         _write_text_atomic(info_path, json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
         info_text = _meta_to_text(meta)
