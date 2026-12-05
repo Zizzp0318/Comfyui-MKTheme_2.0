@@ -15,6 +15,10 @@ const SIDEBAR_TAB_ID = "mk-theme-model-manager";
 const STYLE_ID = "mk-theme-model-manager-css";
 const MODELS_ENDPOINT = "/mk-theme-2/model-manager/models";
 
+// 旧版侧栏入口。模型管理器正在改版成 Run 栏菜单里的弹窗面板，
+// 新面板做完后把这里改成 false（或直接删掉本文件），侧栏就不再注册。
+const ENABLE_SIDEBAR_TAB = true;
+
 const FILTERS = [
   { id: "all", label: "\u5168\u90e8\u9884\u89c8" },
   { id: "main", label: "\u4e3b\u6a21\u578b\u9884\u89c8" },
@@ -1387,6 +1391,7 @@ function registerSidebarTab(tab) {
 app.registerExtension({
   name: EXTENSION_NAME,
   setup() {
+    if (!ENABLE_SIDEBAR_TAB) return;
     registerSidebarTab(SIDEBAR_TAB);
   },
 });

@@ -41,6 +41,7 @@ const state = {
   copiedSize: readStoredSize(),
   menu: null,
   toast: null,
+  panel: null,
   pinned: false,
   openTimer: 0,
   closeTimer: 0,
@@ -58,6 +59,31 @@ const ICON_SVG =
   'a.5.5 0 0 1-.962 0z"/></svg>';
 
 const ICON_URL = `url("data:image/svg+xml,${encodeURIComponent(ICON_SVG)}")`;
+
+// 菜单 / 面板里的小图标：同一套 SVG mask 思路，颜色跟随 currentColor
+function maskIcon(body) {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" ' +
+    'stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    body +
+    "</svg>";
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
+const ICON_DB_URL = maskIcon(
+  '<ellipse cx="12" cy="5" rx="9" ry="3"/>' +
+    '<path d="M3 5v14a9 3 0 0 0 18 0V5"/>' +
+    '<path d="M3 12a9 3 0 0 0 18 0"/>',
+);
+const ICON_COPY_URL = maskIcon(
+  '<rect width="14" height="14" x="8" y="8" rx="2"/>' +
+    '<path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/>',
+);
+const ICON_PASTE_URL = maskIcon(
+  '<rect width="8" height="4" x="8" y="2" rx="1"/>' +
+    '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+);
+const ICON_CLOSE_URL = maskIcon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>');
 
 // ── 样式 ───────────────────────────────────────────────────────────────────
 
@@ -205,6 +231,176 @@ function injectStyles() {
   opacity: 1;
   transform: none;
 }
+
+/* ── 小图标（mask 上色，跟随 currentColor / 主题） ── */
+.mk-icon-db,
+.mk-icon-copy,
+.mk-icon-paste,
+.mk-icon-close {
+  display: inline-block;
+  flex: none;
+  background-color: currentColor;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+.mk-icon-db {
+  -webkit-mask-image: ${ICON_DB_URL};
+  mask-image: ${ICON_DB_URL};
+}
+.mk-icon-copy {
+  -webkit-mask-image: ${ICON_COPY_URL};
+  mask-image: ${ICON_COPY_URL};
+}
+.mk-icon-paste {
+  -webkit-mask-image: ${ICON_PASTE_URL};
+  mask-image: ${ICON_PASTE_URL};
+}
+.mk-icon-close {
+  -webkit-mask-image: ${ICON_CLOSE_URL};
+  mask-image: ${ICON_CLOSE_URL};
+}
+.mk-menu-icon {
+  width: 14px;
+  height: 14px;
+  opacity: 0.72;
+}
+.mk-menu-item:hover:not(:disabled) .mk-menu-icon {
+  opacity: 0.95;
+}
+
+/* ── 模型管理器面板（当前为占位壳） ── */
+.mk-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10070;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4vh 2vw;
+  background: rgba(8, 9, 11, 0.52);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+.mk-modal-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.mk-modal {
+  width: min(1080px, 94vw);
+  height: min(720px, 86vh);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.14));
+  border-radius: 14px;
+  background: var(--comfy-menu-bg, #1d1f23);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+  color: var(--fg-color, #e6e6e6);
+  font: 400 13px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 0;
+  transform: translateY(10px) scale(0.994);
+  transition: transform 0.16s ease;
+}
+.mk-modal-backdrop.is-open .mk-modal {
+  transform: none;
+}
+
+.mk-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
+}
+.mk-modal-icon {
+  width: 18px;
+  height: 18px;
+  opacity: 0.85;
+}
+.mk-modal-titles {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.mk-modal-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.mk-modal-sub {
+  margin: 0;
+  color: var(--descrip-text, #8a8f98);
+  font-size: 11px;
+}
+.mk-modal-close {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.mk-modal-close:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.mk-modal-close i {
+  width: 14px;
+  height: 14px;
+}
+
+.mk-modal-body {
+  min-height: 0;
+  padding: 14px;
+  overflow: auto;
+  display: grid;
+}
+.mk-modal-placeholder {
+  place-self: center;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.mk-placeholder-icon {
+  width: 34px;
+  height: 34px;
+  opacity: 0.42;
+}
+.mk-placeholder-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg-color, #e6e6e6);
+}
+.mk-placeholder-note {
+  color: var(--descrip-text, #8a8f98);
+  font-size: 11px;
+}
+
+.mk-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
+  color: var(--descrip-text, #8a8f98);
+  font-size: 11px;
+}
 `;
   document.head.append(style);
 }
@@ -316,11 +512,19 @@ function ensureMenu() {
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", "MK 节点工具");
   menu.innerHTML = `
+    <button class="mk-menu-item" type="button" role="menuitem" data-action="model-manager">
+      <i class="mk-menu-icon mk-icon-db"></i>
+      <span class="mk-menu-label">模型管理器</span>
+      <span class="mk-menu-hint">待接入</span>
+    </button>
+    <div class="mk-menu-sep"></div>
     <button class="mk-menu-item" type="button" role="menuitem" data-action="copy">
+      <i class="mk-menu-icon mk-icon-copy"></i>
       <span class="mk-menu-label">复制节点尺寸</span>
       <span class="mk-menu-hint" data-hint="copy"></span>
     </button>
     <button class="mk-menu-item" type="button" role="menuitem" data-action="paste">
+      <i class="mk-menu-icon mk-icon-paste"></i>
       <span class="mk-menu-label">粘贴节点尺寸</span>
       <span class="mk-menu-hint" data-hint="paste"></span>
     </button>
@@ -335,7 +539,9 @@ function ensureMenu() {
     if (!item || item.disabled) return;
     e.preventDefault();
     e.stopPropagation();
-    if (item.dataset.action === "copy") copyNodeSize();
+    const action = item.dataset.action;
+    if (action === "model-manager") openModelManagerPanel();
+    else if (action === "copy") copyNodeSize();
     else pasteNodeSize();
   });
 
@@ -428,6 +634,68 @@ function toggleMenu(anchor) {
   if (anchor?.getBoundingClientRect) positionMenu();
 }
 
+// ── 模型管理器面板（占位壳，内容后续接） ───────────────────────────────────
+
+function ensureModelManagerPanel() {
+  if (state.panel?.isConnected) return state.panel;
+
+  const backdrop = document.createElement("div");
+  backdrop.className = "mk-modal-backdrop";
+  backdrop.innerHTML = `
+    <section class="mk-modal" role="dialog" aria-modal="true" aria-labelledby="mk-mm-title">
+      <header class="mk-modal-head">
+        <i class="mk-modal-icon mk-icon-db" aria-hidden="true"></i>
+        <div class="mk-modal-titles">
+          <h2 class="mk-modal-title" id="mk-mm-title">模型管理器</h2>
+          <p class="mk-modal-sub">界面占位 · 内容待接入</p>
+        </div>
+        <button class="mk-modal-close" type="button" aria-label="关闭">
+          <i class="mk-modal-close-icon mk-icon-close" aria-hidden="true"></i>
+        </button>
+      </header>
+      <div class="mk-modal-body">
+        <div class="mk-modal-placeholder">
+          <i class="mk-placeholder-icon mk-icon-db" aria-hidden="true"></i>
+          <p class="mk-placeholder-title">这里之后放模型列表</p>
+          <span class="mk-placeholder-note">目录树 · 预览图 · 同名 .txt · C 站信息</span>
+        </div>
+      </div>
+      <footer class="mk-modal-foot">
+        <span>占位版本，先把壳子定下来</span>
+        <span>Esc 关闭</span>
+      </footer>
+    </section>
+  `;
+
+  // 面板内的点击/滚轮不要漏到画布；点背景关闭
+  backdrop.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    if (e.target === backdrop) closeModelManagerPanel();
+  });
+
+  document.body.append(backdrop);
+  state.panel = backdrop;
+  return backdrop;
+}
+
+function isPanelOpen() {
+  return !!state.panel?.classList.contains("is-open");
+}
+
+function openModelManagerPanel() {
+  closeMenu();
+  const backdrop = ensureModelManagerPanel();
+  if (isPanelOpen()) return;
+  backdrop.classList.add("is-open");
+  backdrop.querySelector(".mk-modal-close")?.focus?.();
+}
+
+function closeModelManagerPanel() {
+  if (!state.panel) return;
+  state.panel.classList.remove("is-open");
+  getButtonEl()?.focus?.();
+}
+
 // ── 操作反馈 ───────────────────────────────────────────────────────────────
 
 function toast(text) {
@@ -493,7 +761,12 @@ function bindHover() {
   );
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && isMenuOpen()) closeMenu();
+    if (e.key !== "Escape") return;
+    if (isPanelOpen()) {
+      closeModelManagerPanel();
+      return;
+    }
+    if (isMenuOpen()) closeMenu();
   });
 
   const reposition = () => {
