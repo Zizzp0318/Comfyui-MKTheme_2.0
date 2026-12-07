@@ -475,7 +475,7 @@ def _save_preview_jpeg(source, model_id):
     透明通道铺黑底（和界面黑框一致）。返回最终文件路径。
     """
     try:
-        from PIL import Image, ImageOps
+        from PIL import Image, ImageOps, UnidentifiedImageError
     except Exception as error:
         raise RuntimeError("需要 Pillow 才能处理预览图") from error
 
@@ -500,6 +500,13 @@ def _save_preview_jpeg(source, model_id):
         os.replace(temp, target)
         _remove_stored_previews(model_id, keep=target)
         return _safe_realpath(target)
+    except UnidentifiedImageError as error:
+        try:
+            if os.path.exists(temp):
+                os.remove(temp)
+        except OSError:
+            pass
+        raise RuntimeError("不是有效的图片文件") from error
     except Exception:
         try:
             if os.path.exists(temp):
@@ -948,6 +955,11 @@ async def _download_civitai_image(session, image, model_path, model_id):
                     last_error = f"HTTP {response.status}"
                     continue
 
+                content_type = (response.headers.get("Content-Type") or "").lower()
+                if content_type and not content_type.startswith("image/"):
+                    last_error = f"返回的不是图片（{content_type.split(';')[0]}）"
+                    continue
+
                 temp_target = os.path.join(_data_dir("cache"), f"download-{model_id}-{os.getpid()}.tmp")
                 downloaded = 0
 
@@ -959,7 +971,11 @@ async def _download_civitai_image(session, image, model_path, model_id):
                                 raise web.HTTPBadGateway(text="Civitai 图片过大，已取消下载")
                             file.write(chunk)
 
-                    return _save_preview_jpeg(temp_target, model_id)
+                    try:
+                        return _save_preview_jpeg(temp_target, model_id)
+                    except Exception as error:  # 内容不是图 / 解码失败：换下一个地址
+                        last_error = f"图片无法解析（{error}）"
+                        continue
                 finally:
                     try:
                         if os.path.exists(temp_target):
@@ -1006,9 +1022,9 @@ async def _civitai_route(request):
             image_error = ""
             try:
                 image_path = await _download_civitai_image(session, image, model_path, model_id)
-            except web.HTTPException as error:
+            except Exception as error:  # 图片失败不能拖垮信息保存
                 image_path = None
-                image_error = getattr(error, "text", str(error))
+                image_error = getattr(error, "text", None) or str(error)
                 print(f"[Comfyui-MKTheme_2.0] Civitai image download failed for {os.path.basename(model_path)}: {image_error}")
 
         meta = _civitai_meta(model_path, sha256, payload, image, model_payload)
