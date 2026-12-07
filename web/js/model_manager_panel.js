@@ -768,6 +768,24 @@ function injectStyles() {
 .mk-mm-note:hover { border-color: rgba(122, 162, 255, 0.35); }
 .mk-mm-note:focus { border-color: rgba(122, 162, 255, 0.55); border-style: solid; }
 .mk-mm-note.is-empty { color: var(--text-3); }
+.mk-mm-note[hidden] { display: none; }
+.mk-mm-note-area {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 88px;
+  max-height: 280px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  resize: vertical;
+  overflow: auto;
+}
+.mk-mm-note-area:focus {
+  border-color: rgba(122, 162, 255, 0.55);
+  border-style: solid;
+  box-shadow: 0 0 0 3px rgba(122, 162, 255, 0.1);
+}
 
 
 .mk-mm-dfoot {
@@ -1521,38 +1539,58 @@ function buildWordsEditor(container, words, handlers) {
 function bindNoteEditing(note) {
   if (!note) return;
 
+  // 用 textarea 编辑：contenteditable 的回车会插 <div>/<br>，
+  // 取 textContent 时换行会被吃掉，备注就变一行了。
   note.addEventListener("dblclick", () => {
     const model = currentModel();
     if (model && state.busy.get(model.id)) return;
     if (note.dataset.editing === "1") return;
-
     note.dataset.editing = "1";
-    note.contentEditable = "true";
-    if (note.classList.contains("is-empty")) note.textContent = "";
-    note.classList.remove("is-empty");
-    note.focus();
-  });
 
-  note.addEventListener("blur", async () => {
-    if (note.dataset.editing !== "1") return;
-    note.dataset.editing = "0";
-    note.contentEditable = "false";
+    const area = document.createElement("textarea");
+    area.className = "mk-mm-note mk-mm-note-area";
+    area.value = note.dataset.raw || "";
+    area.placeholder = "备注内容，可以换行";
+    area.spellcheck = false;
 
-    const text = note.textContent.trim();
-    const previous = String(currentMeta().notes || "").trim();
-    if (text === previous) {
+    const grow = () => {
+      area.style.height = "auto";
+      area.style.height = `${Math.min(area.scrollHeight, 280)}px`;
+    };
+
+    note.hidden = true;
+    note.after(area);
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+    grow();
+
+    let closed = false;
+    async function finish(save) {
+      if (closed) return;
+      closed = true;
+
+      const text = (save ? area.value : note.dataset.raw || "").trim();
+      area.remove();
+      note.hidden = false;
+      note.dataset.editing = "0";
+
+      const previous = String(currentMeta().notes || "").trim();
       fillNote(text);
-      return;
+      if (!save || text === previous) return;
+      await persistMeta({ notes: text });
     }
-    await persistMeta({ notes: text });
-  });
 
-  note.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    note.dataset.editing = "0";
-    note.contentEditable = "false";
-    fillNote(currentMeta().notes || "");
+    area.addEventListener("input", grow);
+    area.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        finish(false);
+      } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        finish(true);
+      }
+    });
+    area.addEventListener("blur", () => finish(true));
   });
 }
 
