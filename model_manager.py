@@ -563,12 +563,20 @@ def _model_info(model_type, root, path):
     # 只认插件数据目录（previews/<id>.<ext>、info/<id>.json），不再读模型旁边的旧文件
     preview = _stored_preview(model_id)
     info_path = _stored_meta(model_id)
+
+    display_name = ""
+    if info_path:
+        try:
+            display_name = str(_read_info_json(info_path).get("name") or "").strip()
+        except (OSError, ValueError, UnicodeDecodeError):
+            display_name = ""
     relative_path = _relative_path(path, root)
     root_name, directory = _actual_directory_info(model_type, root, path)
 
     return {
         "id": model_id,
         "name": Path(path).stem,
+        "display_name": display_name,
         "file": os.path.basename(path),
         "full_path": path,
         "relative_path": relative_path,

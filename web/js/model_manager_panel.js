@@ -450,7 +450,18 @@ function injectStyles() {
 }
 
 .mk-mm-card-body { padding: 9px 10px 11px; }
-.mk-mm-card-name { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 名称来自 C 站/备注，普遍较长：允许两行，卡片高度保持一致 */
+.mk-mm-card-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  min-height: 2.7em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
 .mk-mm-card-meta {
   margin-top: 3px;
   color: var(--text-3);
@@ -955,7 +966,7 @@ function visibleModels() {
 
   if (state.sort === "size") list = [...list].sort((a, b) => b.size - a.size);
   else if (state.sort === "time") list = [...list].sort((a, b) => b.modified - a.modified);
-  else list = [...list].sort((a, b) => a.name.localeCompare(b.name));
+  else list = [...list].sort((a, b) => (a.display_name || a.name).localeCompare(b.display_name || b.name));
 
   return list;
 }
@@ -991,7 +1002,10 @@ function renderCard(model) {
   }
 
   const body = el("div", "mk-mm-card-body");
-  body.append(el("div", "mk-mm-card-name", model.name));
+  const title = model.display_name || model.name;
+  const nameNode = el("div", "mk-mm-card-name", title);
+  nameNode.title = title === model.name ? model.name : `${title}\n文件名：${model.name}`;
+  body.append(nameNode);
   const meta = el("div", "mk-mm-card-meta");
   meta.append(document.createTextNode(formatBytes(model.size)));
   meta.append(el("span", "mk-mm-dot", "·"));
@@ -1266,7 +1280,8 @@ function fillDrawer(model) {
   const cached = state.infoCache.get(model.id);
   const meta = cached?.data || null;
 
-  drawer.querySelector(".mk-mm-title").textContent = model.name;
+  drawer.querySelector(".mk-mm-title").textContent = model.display_name || model.name;
+  drawer.querySelector(".mk-mm-title").title = model.name;
   drawer.querySelector(".mk-mm-sub").textContent = `${model.model_type_label || model.model_type} · ${formatBytes(model.size)}`;
 
   drawer.querySelector('[data-spec="path"]').textContent = model.relative_path || model.full_path || model.file;
@@ -1562,8 +1577,10 @@ async function persistMeta(patch) {
     model.has_info = true;
     if (payload.info_url) model.info_url = payload.info_url;
 
+    model.display_name = String(saved.name || "").trim();
     fillDrawer(model);
     refreshCardBadge(model);
+    refreshCardTitle(model);
     notify("已保存");
   } catch (error) {
     fillDrawer(model);
@@ -1655,9 +1672,11 @@ async function downloadCivitai() {
       model.has_preview = true;
     }
 
+    model.display_name = String(payload.data?.name || "").trim();
     fillDrawer(model);
     refreshCardBadge(model);
     refreshCardCover(model);
+    refreshCardTitle(model);
 
     const saved = [payload.saved_info, payload.saved_image].filter(Boolean).join(" · ");
     const extra = payload.image_error ? `（图片失败：${payload.image_error}）` : "";
@@ -1705,6 +1724,15 @@ async function readPayload(response) {
     // 后端报错时可能是纯文本
   }
   return { message: raw.slice(0, 200) };
+}
+
+function refreshCardTitle(model) {
+  const card = state.listEl?.querySelector(`.mk-mm-card[data-id="${model.id}"]`);
+  const node = card?.querySelector(".mk-mm-card-name");
+  if (!node) return;
+  const title = model.display_name || model.name;
+  node.textContent = title;
+  node.title = title === model.name ? model.name : `${title}\n文件名：${model.name}`;
 }
 
 function refreshCardBadge(model) {
@@ -1783,6 +1811,7 @@ async function loadModels(force = false) {
       ...model,
       _search: [
         model.name,
+        model.display_name,
         model.file,
         model.relative_path,
         model.directory,
