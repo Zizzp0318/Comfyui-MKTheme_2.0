@@ -33,7 +33,8 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
   字段顺序：网页地址 / 名称 / 基础模型 / 模型权重 / 触发词，默认只读，**双击才变输入框**
   （回车或失焦保存、Esc 取消），每行右侧有复制图标；触发词下面是「备注」折叠块（自己写，双击正文编辑），
   最后是 Civitai URL/ID 输入框和「从 C 站下载信息」。
-- **图片不裁切**：封面与详情图都用 1:1 画框 + `object-fit: contain`，横图竖图都完整显示，不足处留黑边。
+- **图片不裁切**：封面与详情图都用 1:1 画框 + `object-fit: contain`，横图竖图都完整显示，不足处留黑边；
+  两处读的是同一张 512px 缩略图。
 - **面板可拖宽**：拖右边缘调宽，宽度记在 `localStorage`（最小 880）。
 - `Esc` 先关抽屉、再关面板。
 
@@ -43,9 +44,9 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 
 ```text
 <ComfyUI>/user/default/MKTheme_2.0/
-├─ previews/<model_id>.jpg      # 预览图：一律 768px 长边 JPEG（原图不落盘）
+├─ thumbs/<model_id>.jpg         # 唯一的图：长边 512px JPEG（网格与详情共用）
 ├─ info/<model_id>.json          # 结构化信息（见下）
-└─ cache/thumbs/<hash>.jpg       # 网格缩略图缓存，可随时删
+└─ cache/                        # 上传/下载时的临时文件，可随时清
 ```
 
 `info/<id>.json` 只存真正有用的三件事，外加少量辅助字段：
@@ -71,11 +72,11 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 
 `model_id` = 模型绝对路径的 sha256 前 16 位。这样升级/重装插件、换 `custom_nodes` 目录都不丢数据。
 
-预览图**只存一份低分辨率**：上传或从 C 站下载时都会被缩到长边 768px、JPEG q85（约 40–120 KB），
-原图直接丢掉；下载时优先向 CDN 要 `width=1024` 的小图，失败才退回原图。
-网格用的 320px 缩略图另存在 `cache/thumbs/`（可随时删，按需重建）。
+图片**只有一个文件** `thumbs/<id>.jpg`：上传或从 C 站下载时缩到长边 512px、JPEG q82（约 25–55 KB），
+原图不落盘，也不再额外生成第二份缩略图——网格和详情页读的都是它。
+下载时优先向 CDN 要 `width=1024` 的小图，失败才退回原图。
 
-**只认这一套**：`info/<id>.json` + `previews/<id>.<ext>`。模型旁边的同名 `.txt`、同名图片、
+**只认这一套**：`info/<id>.json` + `thumbs/<id>.jpg`。模型旁边的同名 `.txt`、同名图片、
 `preview/` 子目录都不再读取（旧版侧栏的兼容代码已整体删除），`/info` 也只接受 `.json`。
 想让老模型的图/信息回到面板里，只能重新上传预览图或重新「从 C 站下载信息」。
 
@@ -88,7 +89,7 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
   其余目录（`clip`、`vae`、`upscale_models`、`detection`、`LLM` …）全部归**其它**。
 - 预览图支持 `?w=320` 生成缩略图（Pillow 缩放后缓存到 `cache/thumbs`），网格只加载小图，详情里才取原图。
 - **从 C 站下载**：按文件 SHA256（含 safetensors 的 `sshs_model_hash` 等元数据、旧版 8 位 hash）查 Civitai，
-  把网页地址 / 名字 / 触发词 / 基础模型 / 模型权重写进 `info/<id>.json`，并把版本首图下载到 `previews/`；
+  把网页地址 / 名字 / 触发词 / 基础模型 / 模型权重写进 `info/<id>.json`，并把版本首图压成 `thumbs/<id>.jpg`；
   hash 匹配不上时可填 Civitai 模型页 URL 或 ID 手动绑定。
   **模型权重**：C 站那栏叫 Usage Tips，但公开 v1 接口没有这个字段（`withUsageTips` 等参数也不返回），
   实际是作者写在说明正文里的建议强度，所以抓 `/api/v1/models/{id}` 的 `description` 后用正则抽

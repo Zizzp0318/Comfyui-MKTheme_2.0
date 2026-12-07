@@ -57,7 +57,7 @@ CIVITAI_HEADERS = {
 }
 CIVITAI_TIMEOUT_SECONDS = 60
 CIVITAI_IMAGE_LIMIT = 32 * 1024 * 1024
-PREVIEW_MAX_EDGE = 768          # 预览图长边上限（详情画框约 412px，2x 足够）
+PREVIEW_MAX_EDGE = 512          # 只存这一份图（网格 + 详情共用），长边上限 512px
 PREVIEW_JPEG_QUALITY = 85       # 只存这一份低分辨率 JPEG，不再保存原图
 MAIN_MODEL_TYPES = {"checkpoints", "diffusion_models", "unet"}
 LORA_MODEL_TYPES = {"loras"}
@@ -287,7 +287,7 @@ def _decode_preview_token(token):
 # ── 插件自有数据目录 ──────────────────────────────────────────────────────
 # 预览图和 C 站信息不再写到模型旁边，而是集中放在：
 #   <ComfyUI>/user/default/MKTheme_2.0/
-#       previews/<model_id>.<ext>
+#       thumbs/<model_id>.jpg
 #       info/<model_id>.txt
 #       cache/thumbs/<hash>.jpg
 # 这样升级/重装插件、甚至移动模型目录都不会把数据冲掉。
@@ -319,7 +319,8 @@ def _model_id(model_path):
 
 
 def _stored_preview(model_id):
-    folder = os.path.join(_data_root(), "previews")
+    """唯一的一份图：thumbs/<id>.jpg（没有原图，也没有第二份缩略图）。"""
+    folder = os.path.join(_data_root(), "thumbs")
     for ext in PREVIEW_EXTENSIONS:
         candidate = os.path.join(folder, f"{model_id}{ext}")
         if os.path.isfile(candidate):
@@ -455,7 +456,7 @@ def _write_text_atomic(path, text):
 
 
 def _remove_stored_previews(model_id, keep=None):
-    folder = os.path.join(_data_root(), "previews")
+    folder = os.path.join(_data_root(), "thumbs")
     for ext in PREVIEW_EXTENSIONS:
         candidate = os.path.join(folder, f"{model_id}{ext}")
         if keep and os.path.abspath(candidate) == os.path.abspath(keep):
@@ -468,7 +469,7 @@ def _remove_stored_previews(model_id, keep=None):
 
 
 def _save_preview_jpeg(source, model_id):
-    """把图片压成低分辨率 JPEG 存成 previews/<id>.jpg（原图不落盘）。
+    """把图片压成缩略图存成 thumbs/<id>.jpg（只此一份，原图不落盘）。
 
     source 可以是文件路径或 bytes；长边超过 PREVIEW_MAX_EDGE 就等比缩小，
     透明通道铺黑底（和界面黑框一致）。返回最终文件路径。
@@ -478,7 +479,7 @@ def _save_preview_jpeg(source, model_id):
     except Exception as error:
         raise RuntimeError("需要 Pillow 才能处理预览图") from error
 
-    target = _data_file("previews", f"{model_id}.jpg")
+    target = _data_file("thumbs", f"{model_id}.jpg")
     temp = f"{target}.{os.getpid()}.tmp.jpg"
 
     try:
@@ -507,42 +508,6 @@ def _save_preview_jpeg(source, model_id):
             pass
         raise
 
-
-def _ensure_thumb(path, width):
-    """按宽度生成缩略图缓存；Pillow 不可用或处理失败时返回 None（回退原图）。"""
-    try:
-        stat = os.stat(path)
-    except OSError:
-        return None
-
-    key = hashlib.sha256(
-        f"{_safe_realpath(path)}\0{stat.st_mtime_ns}\0{width}".encode("utf-8")
-    ).hexdigest()[:24]
-    target = os.path.join(_data_dir("cache", "thumbs"), f"{key}.jpg")
-    if os.path.isfile(target):
-        return target
-
-    try:
-        from PIL import Image
-    except Exception:
-        return None
-
-    temp = f"{target}.{os.getpid()}.tmp.jpg"
-    try:
-        with Image.open(path) as image:
-            image = image.convert("RGB")
-            resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
-            image.thumbnail((width, width * 4), resample)
-            image.save(temp, "JPEG", quality=82, optimize=True)
-        os.replace(temp, target)
-        return target
-    except Exception:
-        try:
-            if os.path.exists(temp):
-                os.remove(temp)
-        except OSError:
-            pass
-        return None
 
 
 def _iter_model_files(model_type):
@@ -603,7 +568,7 @@ def _iter_library_model_files():
 def _model_info(model_type, root, path):
     stat = os.stat(path)
     model_id = _model_id(path)
-    # 只认插件数据目录（previews/<id>.<ext>、info/<id>.json），不再读模型旁边的旧文件
+    # 只认插件数据目录（thumbs/<id>.jpg、info/<id>.json），不再读模型旁边的旧文件
     preview = _stored_preview(model_id)
     info_path = _stored_meta(model_id)
 
@@ -672,13 +637,7 @@ async def _preview_route(request):
     if not os.path.isfile(path) or not _is_inside(path, _allowed_read_roots()):
         raise web.HTTPNotFound()
 
-    width_raw = request.query.get("w", "")
-    if width_raw.isdigit():
-        width = max(64, min(2048, int(width_raw)))
-        thumb = await asyncio.to_thread(_ensure_thumb, path, width)
-        if thumb:
-            return web.FileResponse(thumb)
-
+    # 只存一份图：网格和详情都发这个文件（?w= 参数忽略，兼容旧链接）
     return web.FileResponse(path)
 
 
@@ -774,7 +733,7 @@ async def _upload_preview_route(request):
 
     return web.json_response({
         "preview_url": f"/mk-theme-2/model-manager/preview/{_preview_token(preview_path)}",
-        "saved_image": f"previews/{os.path.basename(preview_path)}",
+        "saved_image": f"thumbs/{os.path.basename(preview_path)}",
     })
 
 
@@ -1067,7 +1026,7 @@ async def _civitai_route(request):
         "data": meta,
         "info_url": f"/mk-theme-2/model-manager/info/{_preview_token(info_path)}",
         "preview_url": f"/mk-theme-2/model-manager/preview/{_preview_token(image_path)}" if image_path else None,
-        "saved_image": f"previews/{os.path.basename(image_path)}" if image_path else "",
+        "saved_image": f"thumbs/{os.path.basename(image_path)}" if image_path else "",
         "saved_info": f"info/{os.path.basename(info_path)}",
         "image_error": image_error,
     })

@@ -25,7 +25,6 @@ const STYLE_ID = "mk-mm-style";
 const ROOT_ID = "mk-mm-root";
 const WIDTH_KEY = "MKTheme.ModelManager.Width";
 const COLLAPSE_KEY = "MKTheme.ModelManager.Collapsed";
-const THUMB_WIDTH = 320;
 const DEFAULT_WIDTH = 1220;
 const MIN_WIDTH = 900;
 const CATEGORY_LABELS = { main: "主模型", lora: "LoRA", other: "其它" };
@@ -115,8 +114,8 @@ function apiUrl(route) {
 }
 
 function thumbUrl(model) {
-  if (!model.preview_url) return "";
-  return apiUrl(`${model.preview_url}?w=${THUMB_WIDTH}`);
+  // 只存一份图，网格和详情都用它（?w= 已废弃，不再生成第二份缩略图）
+  return fullUrl(model);
 }
 
 function fullUrl(model, stamp = 0) {
