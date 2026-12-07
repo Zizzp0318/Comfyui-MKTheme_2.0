@@ -791,10 +791,23 @@ def _hash_candidates(path):
     return sha256, candidates
 
 
+VIDEO_EXTENSIONS = (".mp4", ".webm", ".mov", ".m4v", ".gif")
+
+
+def _is_video_asset(asset):
+    """C 站把视频也塞在 images 里（type=video，或 url 直接是 mp4/webm）。"""
+    if str(asset.get("type") or "").strip().lower() == "video":
+        return True
+    url = str(asset.get("url") or "").split("?")[0].lower()
+    return url.endswith(VIDEO_EXTENSIONS)
+
+
 def _first_civitai_image(payload):
-    for image in payload.get("images") or []:
-        if image.get("url"):
-            return image
+    """挑第一张真正的图片；全是视频/没有图就返回 None（那就不要图）。"""
+    for asset in payload.get("images") or []:
+        if not asset.get("url") or _is_video_asset(asset):
+            continue
+        return asset
     return None
 
 
