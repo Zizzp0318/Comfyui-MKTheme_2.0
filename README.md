@@ -43,7 +43,7 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 
 ```text
 <ComfyUI>/user/default/MKTheme_2.0/
-├─ previews/<model_id>.<ext>     # 预览图（上传或 C 站下载）
+├─ previews/<model_id>.jpg      # 预览图：一律 768px 长边 JPEG（原图不落盘）
 ├─ info/<model_id>.json          # 结构化信息（见下）
 └─ cache/thumbs/<hash>.jpg       # 网格缩略图缓存，可随时删
 ```
@@ -70,6 +70,10 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 - **`trigger_words`**：触发词数组，界面里按逗号分隔编辑
 
 `model_id` = 模型绝对路径的 sha256 前 16 位。这样升级/重装插件、换 `custom_nodes` 目录都不丢数据。
+
+预览图**只存一份低分辨率**：上传或从 C 站下载时都会被缩到长边 768px、JPEG q85（约 40–120 KB），
+原图直接丢掉；下载时优先向 CDN 要 `width=1024` 的小图，失败才退回原图。
+网格用的 320px 缩略图另存在 `cache/thumbs/`（可随时删，按需重建）。
 
 **只认这一套**：`info/<id>.json` + `previews/<id>.<ext>`。模型旁边的同名 `.txt`、同名图片、
 `preview/` 子目录都不再读取（旧版侧栏的兼容代码已整体删除），`/info` 也只接受 `.json`。

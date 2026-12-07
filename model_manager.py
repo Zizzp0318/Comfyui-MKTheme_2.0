@@ -57,6 +57,8 @@ CIVITAI_HEADERS = {
 }
 CIVITAI_TIMEOUT_SECONDS = 60
 CIVITAI_IMAGE_LIMIT = 32 * 1024 * 1024
+PREVIEW_MAX_EDGE = 768          # 预览图长边上限（详情画框约 412px，2x 足够）
+PREVIEW_JPEG_QUALITY = 85       # 只存这一份低分辨率 JPEG，不再保存原图
 MAIN_MODEL_TYPES = {"checkpoints", "diffusion_models", "unet"}
 LORA_MODEL_TYPES = {"loras"}
 # 「主模型」只收这三类目录，其余（clip / vae / upscale_models 等）一律归到「其它」
@@ -465,6 +467,47 @@ def _remove_stored_previews(model_id, keep=None):
             continue
 
 
+def _save_preview_jpeg(source, model_id):
+    """把图片压成低分辨率 JPEG 存成 previews/<id>.jpg（原图不落盘）。
+
+    source 可以是文件路径或 bytes；长边超过 PREVIEW_MAX_EDGE 就等比缩小，
+    透明通道铺黑底（和界面黑框一致）。返回最终文件路径。
+    """
+    try:
+        from PIL import Image, ImageOps
+    except Exception as error:
+        raise RuntimeError("需要 Pillow 才能处理预览图") from error
+
+    target = _data_file("previews", f"{model_id}.jpg")
+    temp = f"{target}.{os.getpid()}.tmp.jpg"
+
+    try:
+        with Image.open(source) as image:
+            image = ImageOps.exif_transpose(image)
+            has_alpha = image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info)
+            if has_alpha:
+                rgba = image.convert("RGBA")
+                flat = Image.new("RGB", rgba.size, (0, 0, 0))
+                flat.paste(rgba, mask=rgba.split()[-1])
+                image = flat
+            else:
+                image = image.convert("RGB")
+
+            resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
+            image.thumbnail((PREVIEW_MAX_EDGE, PREVIEW_MAX_EDGE), resample)
+            image.save(temp, "JPEG", quality=PREVIEW_JPEG_QUALITY, optimize=True, progressive=True)
+        os.replace(temp, target)
+        _remove_stored_previews(model_id, keep=target)
+        return _safe_realpath(target)
+    except Exception:
+        try:
+            if os.path.exists(temp):
+                os.remove(temp)
+        except OSError:
+            pass
+        raise
+
+
 def _ensure_thumb(path, width):
     """按宽度生成缩略图缓存；Pillow 不可用或处理失败时返回 None（回退原图）。"""
     try:
@@ -696,17 +739,6 @@ async def _save_info_route(request):
     })
 
 
-def _content_type_extension(content_type, fallback):
-    content_type = (content_type or "").lower()
-    if "jpeg" in content_type or "jpg" in content_type:
-        return ".jpg"
-    if "png" in content_type:
-        return ".png"
-    if "webp" in content_type:
-        return ".webp"
-    return fallback if fallback in PREVIEW_EXTENSIONS else ".png"
-
-
 async def _upload_preview_route(request):
     model_path = _decode_preview_token(request.match_info.get("token", ""))
     _validate_model_path(model_path)
@@ -717,11 +749,7 @@ async def _upload_preview_route(request):
         raise web.HTTPBadRequest(text="上传图片失败：缺少 image 字段")
 
     model_id = _model_id(model_path)
-    filename = field.filename or ""
-    fallback_ext = Path(filename).suffix.lower()
-    ext = _content_type_extension(field.headers.get("Content-Type"), fallback_ext)
-    target = _data_file("previews", f"{model_id}{ext}")
-    temp_target = f"{target}.tmp"
+    temp_target = os.path.join(_data_dir("cache"), f"upload-{model_id}-{os.getpid()}.tmp")
     uploaded = 0
 
     try:
@@ -735,17 +763,15 @@ async def _upload_preview_route(request):
                     raise web.HTTPBadRequest(text="上传图片失败：图片过大")
                 file.write(chunk)
 
-        # 先落盘再清旧图，避免中途失败把已有预览弄丢
-        os.replace(temp_target, target)
-        _remove_stored_previews(model_id, keep=target)
-    except Exception:
+        # 统一压成低分辨率 JPEG，原图直接丢掉
+        preview_path = _save_preview_jpeg(temp_target, model_id)
+    finally:
         try:
             if os.path.exists(temp_target):
                 os.remove(temp_target)
-        finally:
-            raise
+        except OSError:
+            pass
 
-    preview_path = _safe_realpath(target)
     return web.json_response({
         "preview_url": f"/mk-theme-2/model-manager/preview/{_preview_token(preview_path)}",
         "saved_image": f"previews/{os.path.basename(preview_path)}",
@@ -797,21 +823,6 @@ def _hash_candidates(path):
         if value and value not in candidates:
             candidates.append(value)
     return sha256, candidates
-
-
-def _image_extension(url, content_type):
-    content_type = (content_type or "").lower()
-    if "jpeg" in content_type or "jpg" in content_type:
-        return ".jpg"
-    if "png" in content_type:
-        return ".png"
-    if "webp" in content_type:
-        return ".webp"
-
-    suffix = Path(urlparse(url).path).suffix.lower()
-    if suffix in PREVIEW_EXTENSIONS:
-        return suffix
-    return ".png"
 
 
 def _first_civitai_image(payload):
@@ -967,8 +978,8 @@ async def _download_civitai_image(session, image, model_path, model_id):
 
     urls = [image["url"]]
     if "/original=true/" in image["url"]:
-        urls.append(re.sub(r"/original=true/", "/width=1024/", image["url"]))
-        urls.append(re.sub(r"/original=true/", "/width=450/", image["url"]))
+        # 反正要缩到 768，先试小图，失败了再退回原图，省带宽
+        urls = [re.sub(r"/original=true/", "/width=1024/", image["url"]), image["url"]]
 
     last_error = ""
     for image_url in dict.fromkeys(urls):
@@ -978,9 +989,7 @@ async def _download_civitai_image(session, image, model_path, model_id):
                     last_error = f"HTTP {response.status}"
                     continue
 
-                ext = _image_extension(image_url, response.headers.get("Content-Type"))
-                target = _data_file("previews", f"{model_id}{ext}")
-                temp_target = f"{target}.tmp"
+                temp_target = os.path.join(_data_dir("cache"), f"download-{model_id}-{os.getpid()}.tmp")
                 downloaded = 0
 
                 try:
@@ -991,15 +1000,13 @@ async def _download_civitai_image(session, image, model_path, model_id):
                                 raise web.HTTPBadGateway(text="Civitai 图片过大，已取消下载")
                             file.write(chunk)
 
-                    os.replace(temp_target, target)
-                    _remove_stored_previews(model_id, keep=target)
-                except Exception:
+                    return _save_preview_jpeg(temp_target, model_id)
+                finally:
                     try:
                         if os.path.exists(temp_target):
                             os.remove(temp_target)
-                    finally:
-                        raise
-                return _safe_realpath(target)
+                    except OSError:
+                        pass
         except (ClientError, TimeoutError, asyncio.TimeoutError) as error:
             last_error = str(error)
             continue
