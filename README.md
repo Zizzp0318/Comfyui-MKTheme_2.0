@@ -39,13 +39,12 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 
 ### 数据存放位置（重要）
 
-预览图和 C 站下载的信息**不再写到模型旁边**，统一放在：
+预览图和 C 站下载的信息**只存在插件数据目录**，模型旁边的东西既不读也不写：
 
 ```text
 <ComfyUI>/user/default/MKTheme_2.0/
 ├─ previews/<model_id>.<ext>     # 预览图（上传或 C 站下载）
 ├─ info/<model_id>.json          # 结构化信息（见下）
-├─ info/<model_id>.txt           # 旧纯文本，只读兜底
 └─ cache/thumbs/<hash>.jpg       # 网格缩略图缓存，可随时删
 ```
 
@@ -72,8 +71,9 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 
 `model_id` = 模型绝对路径的 sha256 前 16 位。这样升级/重装插件、换 `custom_nodes` 目录都不丢数据。
 
-读取时**优先读 `info/<id>.json`**，没有就回退 `info/<id>.txt`（新目录里的旧文本），再回退模型旁边的旧同名文件。
-旧 `.txt` 无论只有一行下载地址还是 `键: 值` 格式，都会被解析成上面三个字段显示，保存后即转成 json。
+**只认这一套**：`info/<id>.json` + `previews/<id>.<ext>`。模型旁边的同名 `.txt`、同名图片、
+`preview/` 子目录都不再读取（旧版侧栏的兼容代码已整体删除），`/info` 也只接受 `.json`。
+想让老模型的图/信息回到面板里，只能重新上传预览图或重新「从 C 站下载信息」。
 
 ### 后端能力
 
@@ -95,7 +95,7 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 ```text
 GET  /mk-theme-2/model-manager/models                 模型清单（含 has_info / info_kind / has_preview / data_dir）
 GET  /mk-theme-2/model-manager/preview/{token}?w=320  预览图 / 缩略图
-GET  /mk-theme-2/model-manager/info/{token}           返回 {kind: json|txt, data: {url,name,trigger_words,...}}
+GET  /mk-theme-2/model-manager/info/{token}           返回 {kind: "json", data: {url,name,trigger_words,...}}
 POST /mk-theme-2/model-manager/save-info/{token}      写入 info/<id>.json（也兼容旧的 {text}）
 POST /mk-theme-2/model-manager/upload-preview/{token} 上传替换预览图
 POST /mk-theme-2/model-manager/civitai/{token}        抓取 C 站信息（可带 model_url_or_id）

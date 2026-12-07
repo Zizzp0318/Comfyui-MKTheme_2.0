@@ -5,7 +5,7 @@
 
 功能：
 - 扫描 models 目录，按模型类型 / 子目录返回模型清单
-- 读写模型同名 .txt 信息文件
+- 读写插件数据目录下的 info/<id>.json（不再碰模型旁边的旧文件）
 - 上传 / 替换模型预览图
 - 按文件 hash 或手动填写的 Civitai URL/ID 抓取 C 站信息（含首图）
 """
@@ -40,7 +40,6 @@ MODEL_EXTENSIONS = {
 }
 
 PREVIEW_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
-INFO_TEXT_LIMIT = 64 * 1024
 META_TEXT_LIMIT = 20000  # 抓取文本的临时上限
 META_NOTES_LIMIT = 4000  # 备注的存储上限
 # 用户主站是 civitai.red（civitai.com 分家后基本不用），
@@ -282,34 +281,6 @@ def _decode_preview_token(token):
         return ""
 
 
-def _find_preview(model_path):
-    base = os.path.splitext(model_path)[0]
-    folder = os.path.dirname(model_path)
-    stem = Path(model_path).stem
-
-    candidates = []
-    for ext in PREVIEW_EXTENSIONS:
-        candidates.append(f"{base}{ext}")
-        candidates.append(f"{base}.preview{ext}")
-
-    for preview_folder in ("preview", "previews", ".preview", ".previews"):
-        for ext in PREVIEW_EXTENSIONS:
-            candidates.append(os.path.join(folder, preview_folder, f"{stem}{ext}"))
-            candidates.append(os.path.join(folder, preview_folder, f"{stem}.preview{ext}"))
-
-    for candidate in candidates:
-        if os.path.isfile(candidate):
-            return _safe_realpath(candidate)
-    return None
-
-
-def _find_model_info(model_path):
-    candidate = f"{os.path.splitext(model_path)[0]}.txt"
-    if os.path.isfile(candidate):
-        return _safe_realpath(candidate)
-    return None
-
-
 # ── 插件自有数据目录 ──────────────────────────────────────────────────────
 # 预览图和 C 站信息不再写到模型旁边，而是集中放在：
 #   <ComfyUI>/user/default/MKTheme_2.0/
@@ -356,12 +327,6 @@ def _stored_preview(model_id):
 def _stored_meta(model_id):
     """结构化信息：info/<id>.json（新格式）。"""
     candidate = os.path.join(_data_root(), "info", f"{model_id}.json")
-    return _safe_realpath(candidate) if os.path.isfile(candidate) else None
-
-
-def _stored_info(model_id):
-    """旧的纯文本信息：info/<id>.txt（只读兼容）。"""
-    candidate = os.path.join(_data_root(), "info", f"{model_id}.txt")
     return _safe_realpath(candidate) if os.path.isfile(candidate) else None
 
 
@@ -467,66 +432,9 @@ _CIVITAI_URL_RE = re.compile(
 )
 
 
-def _parse_legacy_info_text(text):
-    """从旧版 .txt 里尽力解析出地址 / 名字 / 触发词，方便老数据直接显示。
-
-    老文件有两种写法：一种是 `键: 值` 多行，另一种只有一行下载地址，例如
-    `https://civitai.red/models/1318945/one-obsession?modelVersionId=3218603`。
-    """
-    text = text or ""
-    meta = {"url": "", "name": "", "trigger_words": []}
-
-    match = _CIVITAI_URL_RE.search(text)
-    if match:
-        model_id, query = match.group(1), match.group(2) or ""
-        version = re.search(r"modelVersionId=(\d+)", query)
-        meta["url"] = f"{CIVITAI_SITE_URL}/models/{model_id}"
-        if version:
-            meta["url"] += f"?modelVersionId={version.group(1)}"
-
-    legacy_ids = {"model": "", "version": ""}
-    for line in text.splitlines():
-        if ":" not in line:
-            continue
-        key, value = line.split(":", 1)
-        key = key.strip()
-        value = value.strip()
-        if key in ("模型名称", "model"):
-            meta["name"] = value
-        elif key in ("触发词", "trigger words", "trainedWords"):
-            meta["trigger_words"] = [item.strip() for item in value.split(",") if item.strip()]
-        elif key in ("模型ID", "model id"):
-            legacy_ids["model"] = value
-        elif key in ("版本ID", "version id"):
-            legacy_ids["version"] = value
-
-    # 老文件里可能写着 civitai.com / civitai.top，统一归到用户主站
-    if not meta["url"] and legacy_ids["model"]:
-        meta["url"] = f"{CIVITAI_SITE_URL}/models/{legacy_ids['model']}"
-        if legacy_ids["version"]:
-            meta["url"] += f"?modelVersionId={legacy_ids['version']}"
-
-    return meta
-
-
-def _meta_to_text(meta):
-    """给旧客户端/兼容接口用的纯文本视图。"""
-    lines = [
-        "来源: Civitai",
-        f"网页地址: {meta.get('url') or '—'}",
-        f"名称: {meta.get('name') or '—'}",
-        f"触发词: {', '.join(meta.get('trigger_words') or []) or '—'}",
-    ]
-    if meta.get("base_model"):
-        lines.insert(3, f"基础模型: {meta['base_model']}")
-    if meta.get("weight"):
-        lines.insert(4, f"模型权重: {meta['weight']}")
-    return "\n".join(lines) + "\n"
-
-
 def _allowed_read_roots():
-    """读文件（预览图 / 信息文本）允许的根目录：模型目录 + 插件数据目录。"""
-    return [*_model_roots(), _data_root()]
+    """可读文件的根目录：只允许插件数据目录（预览图、缩略图、info/*.json）。"""
+    return [_data_root()]
 
 
 def _write_text_atomic(path, text):
@@ -651,11 +559,9 @@ def _iter_library_model_files():
 def _model_info(model_type, root, path):
     stat = os.stat(path)
     model_id = _model_id(path)
-    # 插件数据目录优先，其次回退到模型旁边的旧同名文件（兼容老数据）
-    preview = _stored_preview(model_id) or _find_preview(path)
-    meta_path = _stored_meta(model_id)
-    legacy_info = _stored_info(model_id) or _find_model_info(path)
-    info_path = meta_path or legacy_info
+    # 只认插件数据目录（previews/<id>.<ext>、info/<id>.json），不再读模型旁边的旧文件
+    preview = _stored_preview(model_id)
+    info_path = _stored_meta(model_id)
     relative_path = _relative_path(path, root)
     root_name, directory = _actual_directory_info(model_type, root, path)
 
@@ -674,7 +580,7 @@ def _model_info(model_type, root, path):
         "modified": int(stat.st_mtime),
         "has_preview": bool(preview),
         "has_info": bool(info_path),
-        "info_kind": "json" if meta_path else ("txt" if legacy_info else None),
+        "info_kind": "json" if info_path else None,
         "preview_url": f"/mk-theme-2/model-manager/preview/{_preview_token(preview)}" if preview else None,
         "info_url": f"/mk-theme-2/model-manager/info/{_preview_token(info_path)}" if info_path else None,
         "save_info_url": f"/mk-theme-2/model-manager/save-info/{_preview_token(path)}",
@@ -724,40 +630,25 @@ async def _preview_route(request):
     return web.FileResponse(path)
 
 
-def _read_info_text(path):
-    with open(path, "rb") as file:
-        data = file.read(INFO_TEXT_LIMIT + 1)
-
-    truncated = len(data) > INFO_TEXT_LIMIT
-    data = data[:INFO_TEXT_LIMIT]
-    for encoding in ("utf-8-sig", "gb18030"):
-        try:
-            return data.decode(encoding), truncated
-        except UnicodeDecodeError:
-            continue
-    return data.decode("utf-8", errors="replace"), truncated
+def _read_info_json(path):
+    """只读插件数据目录里的结构化信息（info/<id>.json）。"""
+    with open(path, "r", encoding="utf-8") as file:
+        return json.load(file)
 
 
 async def _info_route(request):
     path = _decode_preview_token(request.match_info.get("token", ""))
-    suffix = Path(path).suffix.lower()
-    if suffix not in (".json", ".txt"):
+    if Path(path).suffix.lower() != ".json":
         raise web.HTTPNotFound()
 
     if not os.path.isfile(path) or not _is_inside(path, _allowed_read_roots()):
         raise web.HTTPNotFound()
 
-    if suffix == ".json":
-        try:
-            with open(path, "r", encoding="utf-8") as file:
-                meta = _normalize_meta(json.load(file))
-        except (OSError, ValueError, UnicodeDecodeError):
-            meta = _normalize_meta({})
-        return web.json_response({"kind": "json", "data": meta, "text": _meta_to_text(meta), "truncated": False})
-
-    text, truncated = _read_info_text(path)
-    meta = _normalize_meta(_parse_legacy_info_text(text))
-    return web.json_response({"kind": "txt", "data": meta, "text": text, "truncated": truncated})
+    try:
+        meta = _normalize_meta(_read_info_json(path))
+    except (OSError, ValueError, UnicodeDecodeError):
+        meta = _normalize_meta({})
+    return web.json_response({"kind": "json", "data": meta})
 
 
 def _validate_model_path(path):
@@ -778,35 +669,21 @@ async def _save_info_route(request):
     except Exception as error:
         raise web.HTTPBadRequest(text="保存信息失败：请求内容不是 JSON") from error
 
-    model_id = _model_id(model_path)
     data = payload.get("data")
+    if not isinstance(data, dict):
+        raise web.HTTPBadRequest(text="保存信息失败：缺少 data 对象")
 
-    if isinstance(data, dict):
-        meta = _normalize_meta(data)
-        meta["updated_at"] = int(time.time())
-        info_path = _data_file("info", f"{model_id}.json")
-        _write_text_atomic(info_path, json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
-        return web.json_response({
-            "kind": "json",
-            "data": meta,
-            "text": _meta_to_text(meta),
-            "info_url": f"/mk-theme-2/model-manager/info/{_preview_token(info_path)}",
-            "saved_info": f"info/{model_id}.json",
-        })
+    model_id = _model_id(model_path)
+    meta = _normalize_meta(data)
+    meta["updated_at"] = int(time.time())
+    info_path = _data_file("info", f"{model_id}.json")
+    _write_text_atomic(info_path, json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
 
-    # 兼容旧客户端：{ text } 仍然写 .txt
-    text = payload.get("text")
-    if not isinstance(text, str):
-        raise web.HTTPBadRequest(text="保存信息失败：需要 data 或 text")
-
-    info_path = _data_file("info", f"{model_id}.txt")
-    _write_text_atomic(info_path, text)
     return web.json_response({
-        "kind": "txt",
-        "data": _normalize_meta(_parse_legacy_info_text(text)),
-        "text": text,
+        "kind": "json",
+        "data": meta,
         "info_url": f"/mk-theme-2/model-manager/info/{_preview_token(info_path)}",
-        "saved_info": f"info/{model_id}.txt",
+        "saved_info": f"info/{model_id}.json",
     })
 
 
@@ -819,17 +696,6 @@ def _content_type_extension(content_type, fallback):
     if "webp" in content_type:
         return ".webp"
     return fallback if fallback in PREVIEW_EXTENSIONS else ".png"
-
-
-def _remove_existing_previews(model_path):
-    base = os.path.splitext(model_path)[0]
-    for ext in PREVIEW_EXTENSIONS:
-        for candidate in (f"{base}{ext}", f"{base}.preview{ext}"):
-            try:
-                if os.path.isfile(candidate):
-                    os.remove(candidate)
-            except OSError:
-                continue
 
 
 async def _upload_preview_route(request):
@@ -1173,7 +1039,6 @@ async def _civitai_route(request):
         meta = _civitai_meta(model_path, sha256, payload, image, model_payload)
         info_path = _data_file("info", f"{model_id}.json")
         _write_text_atomic(info_path, json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
-        info_text = _meta_to_text(meta)
     except web.HTTPException as error:
         print(f"[Comfyui-MKTheme_2.0] Civitai download failed for {os.path.basename(model_path)}: {getattr(error, 'text', error)}")
         raise
@@ -1184,7 +1049,6 @@ async def _civitai_route(request):
     return web.json_response({
         "kind": "json",
         "data": meta,
-        "text": info_text,
         "info_url": f"/mk-theme-2/model-manager/info/{_preview_token(info_path)}",
         "preview_url": f"/mk-theme-2/model-manager/preview/{_preview_token(image_path)}" if image_path else None,
         "saved_image": f"previews/{os.path.basename(image_path)}" if image_path else "",

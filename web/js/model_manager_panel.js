@@ -758,7 +758,6 @@ function injectStyles() {
 .mk-mm-note:focus { border-color: rgba(122, 162, 255, 0.55); border-style: solid; }
 .mk-mm-note.is-empty { color: var(--text-3); }
 
-.mk-mm-tip { margin-top: 8px; color: var(--text-3); font-size: 11px; line-height: 1.5; }
 
 .mk-mm-dfoot {
   display: grid;
@@ -1129,7 +1128,6 @@ function ensureDrawer() {
           ${fieldMarkup("base_model", "基础模型", "复制基础模型")}
           ${fieldMarkup("weight", "模型权重", "复制模型权重")}
         </div>
-        <div class="mk-mm-tip" hidden></div>
       </section>
 
       <section class="mk-mm-block">
@@ -1283,15 +1281,6 @@ function fillDrawer(model) {
   setWeight(meta?.weight || "");
   fillChips(meta?.trigger_words || []);
   fillNote(meta?.notes || "");
-
-  const tip = drawer.querySelector(".mk-mm-tip");
-  if (cached?.kind === "txt") {
-    tip.textContent = "信息读自模型旁的旧 .txt，保存后会转成结构化字段";
-    tip.hidden = false;
-  } else {
-    tip.textContent = "";
-    tip.hidden = true;
-  }
 
   renderHero(model);
   renderDrawerState();
