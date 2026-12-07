@@ -603,6 +603,8 @@ def _model_info(model_type, root, path):
         "size": stat.st_size,
         "modified": int(stat.st_mtime),
         "has_preview": bool(preview),
+        # 预览图的版本号（文件 mtime），前端拿它拼 ?v= 打掉浏览器缓存
+        "preview_version": int(os.stat(preview).st_mtime_ns) if preview else 0,
         "has_info": bool(info_path),
         "info_kind": "json" if info_path else None,
         "preview_url": f"/mk-theme-2/model-manager/preview/{_preview_token(preview)}" if preview else None,

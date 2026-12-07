@@ -118,9 +118,11 @@ function thumbUrl(model) {
   return fullUrl(model);
 }
 
-function fullUrl(model, stamp = 0) {
+function fullUrl(model) {
   if (!model.preview_url) return "";
-  const suffix = stamp ? `${model.preview_url.includes("?") ? "&" : "?"}v=${stamp}` : "";
+  // 版本号 = 文件 mtime（上传/下载后前端还会再 bump 一次），用于打掉浏览器缓存
+  const version = model.preview_version || 0;
+  const suffix = version ? `${model.preview_url.includes("?") ? "&" : "?"}v=${version}` : "";
   return apiUrl(`${model.preview_url}${suffix}`);
 }
 
@@ -1273,7 +1275,7 @@ function fillNote(text) {
   note.dataset.raw = text || "";
 }
 
-function renderHero(model, stamp = 0) {
+function renderHero(model) {
   const hero = state.drawer?.querySelector(".mk-mm-hero");
   if (!hero) return;
   hero.querySelector("img")?.remove();
@@ -1282,7 +1284,7 @@ function renderHero(model, stamp = 0) {
 
   if (model.has_preview) {
     const image = document.createElement("img");
-    image.src = fullUrl(model, stamp);
+    image.src = fullUrl(model);
     image.alt = model.name;
     hero.prepend(image);
   } else {
@@ -1707,6 +1709,7 @@ async function downloadCivitai() {
     if (payload.preview_url) {
       model.preview_url = payload.preview_url;
       model.has_preview = true;
+      model.preview_version = Date.now();
     }
 
     model.display_name = String(payload.data?.name || "").trim();
@@ -1740,7 +1743,8 @@ async function uploadPreview(file) {
 
     if (payload.preview_url) model.preview_url = payload.preview_url;
     model.has_preview = true;
-    renderHero(model, Date.now());
+    model.preview_version = Date.now();   // 立刻换新 URL，不用刷新页面
+    renderHero(model);
     refreshCardCover(model);
     refreshCardBadge(model);
     notify(`已替换：${payload.saved_image || "预览图"}`);
