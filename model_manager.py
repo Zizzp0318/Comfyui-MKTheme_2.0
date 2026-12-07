@@ -59,7 +59,8 @@ CIVITAI_TIMEOUT_SECONDS = 60
 CIVITAI_IMAGE_LIMIT = 32 * 1024 * 1024
 MAIN_MODEL_TYPES = {"checkpoints", "diffusion_models", "unet"}
 LORA_MODEL_TYPES = {"loras"}
-MAIN_MODEL_DIR_NAMES = {"checkpoints", "clip", "clip_vision", "diffusers", "diffusion_models", "unet"}
+# 「主模型」只收这三类目录，其余（clip / vae / upscale_models 等）一律归到「其它」
+MAIN_MODEL_DIR_NAMES = {"checkpoints", "diffusion_models", "unet"}
 LORA_MODEL_DIR_NAMES = {"loras", "lora", "locon", "lycoris"}
 MODEL_TYPE_DIR_ALIASES = {
     "checkpoints": {"checkpoints", "checkpoint", "stable_diffusion"},

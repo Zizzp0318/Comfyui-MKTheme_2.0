@@ -26,7 +26,7 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 **布局**：顶栏（搜索 / 刷新 / 关闭）＋ 左目录树 ＋ 右模型网格 ＋ 底栏；点卡片从右侧滑出 400px 详情抽屉，
 目录树不动、只压暗网格，点抽屉外的空白处就收起。
 
-- **左树**：库 → 分类（主模型 / LoRA / 其它）→ 目录（checkpoints、clip…）→ 子目录，每级带数量；折叠状态记在 `localStorage`。
+- **左树**：库 → 分类（主模型 / LoRA / 其它）→ 目录 → 子目录，每级带数量；折叠状态记在 `localStorage`。
 - **右网格**：`auto-fill minmax(172px,1fr)`，**1:1 封面**，名称 + 大小 · 类型；无预览用虚线占位面，缺信息时出灰角标。
 - **排序**：名称 / 大小 / 时间；底栏「只看缺失」一键筛出缺信息或缺图的模型。
 - **详情抽屉**：**1:1 大图**（右上角「替换图片」按钮，上传即替换；点图不放大）、规格表（路径 / 大小 / 类型 / 修改 / 分类）；
@@ -79,7 +79,9 @@ MK 主题 2.0：ComfyUI 前端扩展（不含节点）。目前两块功能：
 
 数据来自 `model_manager.py`：
 
-- 扫描 `models` 目录（含 `extra_model_paths.yaml` 登记的路径），按「主模型 / LoRA / 其它」分类。
+- 扫描 `models` 目录（含 `extra_model_paths.yaml` 登记的路径），按三类归档：
+  **主模型** = `checkpoints` / `diffusion_models` / `unet`；**LoRA** = `loras`（含 `lora`、`locon`、`lycoris` 别名）；
+  其余目录（`clip`、`vae`、`upscale_models`、`detection`、`LLM` …）全部归**其它**。
 - 预览图支持 `?w=320` 生成缩略图（Pillow 缩放后缓存到 `cache/thumbs`），网格只加载小图，详情里才取原图。
 - **从 C 站下载**：按文件 SHA256（含 safetensors 的 `sshs_model_hash` 等元数据、旧版 8 位 hash）查 Civitai，
   把网页地址 / 名字 / 触发词 / 基础模型 / 模型权重写进 `info/<id>.json`，并把版本首图下载到 `previews/`；
